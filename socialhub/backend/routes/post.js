@@ -7,7 +7,7 @@ const { postsUpload, uploadToCloudinary, cloudinary } = require('../config/cloud
 const router = express.Router();
 
 // Helper: format a single post for API response
-const formatPost = (post, currentUserId) => ({
+const formatPost = (post, currentUserId, extra = {}) => ({
   id: post.id,
   content: post.content,
   isReel: post.isReel,
@@ -28,6 +28,7 @@ const formatPost = (post, currentUserId) => ({
   likedByMe: (post.likes || []).some((l) => l.userId === currentUserId),
   commentsCount: post._count?.comments ?? (post.comments || []).length,
   savedByMe: (post.saves || []).some((s) => s.userId === currentUserId),
+  isFollowing: extra.isFollowing ?? false,
   comments: (post.comments || [])
     .slice(-3)
     .map((c) => ({
@@ -152,7 +153,20 @@ router.get('/reels', auth, async (req, res) => {
       take: limit,
     });
 
-    let formattedReels = posts.map((p) => formatPost(p, req.user.id));
+    // Fetch follow relationships for all reel authors in one query
+    const authorIds = [...new Set(posts.map((p) => p.userId).filter((id) => id && !id.startsWith('system-')))];
+    let followingSet = new Set();
+    if (authorIds.length > 0) {
+      const follows = await prisma.follows.findMany({
+        where: { followerId: req.user.id, followingId: { in: authorIds } },
+        select: { followingId: true },
+      });
+      followingSet = new Set(follows.map((f) => f.followingId));
+    }
+
+    let formattedReels = posts.map((p) =>
+      formatPost(p, req.user.id, { isFollowing: followingSet.has(p.userId) })
+    );
 
     // Fallback sample reels if DB has none yet
     if (formattedReels.length < 3) {
@@ -165,7 +179,7 @@ router.get('/reels', auth, async (req, res) => {
           userId: 'system-ai',
           user: { id: 'system-ai', username: 'socialhub_official', firstName: 'SocialHub', lastName: 'Team', profilePicture: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=150' },
           media: [{ id: 'm1', url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4', type: 'video' }],
-          likesCount: 1240, likedByMe: false, commentsCount: 88, savedByMe: false,
+          likesCount: 1240, likedByMe: false, commentsCount: 88, savedByMe: false, isFollowing: false,
         },
         {
           id: 'reel-sample-2',
@@ -175,7 +189,7 @@ router.get('/reels', auth, async (req, res) => {
           userId: 'system-ai-2',
           user: { id: 'system-ai-2', username: 'alex_creator', firstName: 'Alex', lastName: 'Rivers', profilePicture: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150' },
           media: [{ id: 'm2', url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4', type: 'video' }],
-          likesCount: 3890, likedByMe: true, commentsCount: 240, savedByMe: false,
+          likesCount: 3890, likedByMe: true, commentsCount: 240, savedByMe: false, isFollowing: false,
         },
         {
           id: 'reel-sample-3',
@@ -185,7 +199,7 @@ router.get('/reels', auth, async (req, res) => {
           userId: 'system-ai-3',
           user: { id: 'system-ai-3', username: 'tech_insider', firstName: 'Tech', lastName: 'Hub', profilePicture: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150' },
           media: [{ id: 'm3', url: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4', type: 'video' }],
-          likesCount: 5620, likedByMe: false, commentsCount: 312, savedByMe: false,
+          likesCount: 5620, likedByMe: false, commentsCount: 312, savedByMe: false, isFollowing: false,
         },
       ];
       formattedReels = [...formattedReels, ...sampleReels];
