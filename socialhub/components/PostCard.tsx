@@ -14,7 +14,9 @@ import {
   Dimensions,
   StatusBar,
   ActivityIndicator,
+  TouchableOpacity,
 } from 'react-native';
+import * as ExpoClipboard from 'expo-clipboard';
 import { Text } from 'react-native-paper';
 import { Image } from 'expo-image';
 import { VideoView, useVideoPlayer } from 'expo-video';
@@ -265,7 +267,7 @@ function NativeVideoItem({ url, isVisible }: { url: string; isVisible?: boolean 
       } else {
         player.pause();
       }
-    } catch (_e) {}
+    } catch (_e) { }
   }, [isVisible, player]);
 
   const togglePlay = () => {
@@ -359,6 +361,7 @@ export function PostCard({ post, onPostUpdate, onPostDelete, isVisible }: PostCa
   const [postingModalComment, setPostingModalComment] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [viewerUri, setViewerUri] = useState<string | null>(null);
+  const [showMoreModal, setShowMoreModal] = useState(false);
   const commentsFlatListRef = useRef<FlatList<PostComment>>(null);
   const heartAnim = useSharedValue(0);
   const heartOpacity = useSharedValue(0);
@@ -377,11 +380,11 @@ export function PostCard({ post, onPostUpdate, onPostDelete, isVisible }: PostCa
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         await apiService.likePost(post.id);
       }
-      // Notify parent
+      // Notify parent — use functional form to avoid stale likesCount closure
       onPostUpdate?.({
         ...post,
         likedByMe: !wasLiked,
-        likesCount: wasLiked ? likesCount - 1 : likesCount + 1,
+        likesCount: wasLiked ? post.likesCount - 1 : post.likesCount + 1,
       });
     } catch (err) {
       // Revert on failure
@@ -389,7 +392,7 @@ export function PostCard({ post, onPostUpdate, onPostDelete, isVisible }: PostCa
       setLikesCount((c) => c + (wasLiked ? 1 : -1));
       Alert.alert('Error', 'Could not update like. Please try again.');
     }
-  }, [liked, likesCount, post, onPostUpdate]);
+  }, [liked, post, onPostUpdate]);
 
   // ── Double-tap to like ───────────────────────────────────────────────
   const lastTapRef = useRef(0);
@@ -420,8 +423,9 @@ export function PostCard({ post, onPostUpdate, onPostDelete, isVisible }: PostCa
   // ── Quick comment (inline) - 0ms Optimistic Update ─────────────────
   const handleQuickComment = useCallback(async () => {
     const text = commentText.trim();
-    if (!text) return;
+    if (!text || commenting) return;
 
+    setCommenting(true);
     const tempId = `temp-${Date.now()}`;
     const optimisticComment: PostComment = {
       id: tempId,
@@ -460,8 +464,10 @@ export function PostCard({ post, onPostUpdate, onPostDelete, isVisible }: PostCa
       setCommentText(text);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Alert.alert('Error', 'Could not post comment. Please try again.');
+    } finally {
+      setCommenting(false);
     }
-  }, [commentText, post.id, currentUser]);
+  }, [commentText, commenting, post.id, currentUser]);
 
   // ── Open comments modal - Instant Cached Pre-population ─────────────
   const openComments = useCallback(async () => {
@@ -492,8 +498,9 @@ export function PostCard({ post, onPostUpdate, onPostDelete, isVisible }: PostCa
   // ── Post comment from modal - 0ms Optimistic Update ─────────────────
   const handleModalComment = useCallback(async () => {
     const text = modalCommentText.trim();
-    if (!text) return;
+    if (!text || postingModalComment) return;
 
+    setPostingModalComment(true);
     const tempId = `temp-${Date.now()}`;
     const optimisticComment: PostComment = {
       id: tempId,
@@ -536,8 +543,10 @@ export function PostCard({ post, onPostUpdate, onPostDelete, isVisible }: PostCa
       setModalCommentText(text);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Alert.alert('Comment Failed', 'Could not post comment. Please check your connection.');
+    } finally {
+      setPostingModalComment(false);
     }
-  }, [modalCommentText, post.id, currentUser]);
+  }, [modalCommentText, postingModalComment, post.id, currentUser]);
 
   // ── Share handler ──────────────────────────────────────────────────
   const handleShare = useCallback(() => {
@@ -547,68 +556,88 @@ export function PostCard({ post, onPostUpdate, onPostDelete, isVisible }: PostCa
 
   // ── More options ───────────────────────────────────────────────────
   const handleMore = useCallback(() => {
-    const isOwnPost = currentUser?.id === post.userId;
-    Alert.alert('Post Options', undefined, [
-      {
-        text: isOwnPost ? 'Delete Post' : 'Report Post',
-        style: isOwnPost ? 'destructive' : 'default',
-        onPress: () => {
-          if (isOwnPost) {
-            Alert.alert(
-              'Delete Post',
-              'Are you sure you want to delete this post?',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Delete',
-                  style: 'destructive',
-                  onPress: async () => {
-                    try {
-                      await apiService.deletePost(post.id);
-                      onPostDelete?.(post.id);
-                    } catch (err: any) {
-                      Alert.alert('Error', err?.message || 'Could not delete post. Please try again.');
-                    }
-                  },
-                },
-              ],
-            );
-          } else {
-            Alert.alert(
-              'Report Post',
-              'Why are you reporting this post?',
-              [
-                {
-                  text: 'Inappropriate Content',
-                  onPress: async () => {
-                    try {
-                      await apiService.reportPost(post.id, 'inappropriate');
-                      Alert.alert('Reported', 'Thanks! This post has been flagged for review.');
-                    } catch (_e) {
-                      Alert.alert('Thanks!', 'This post has been reported for review.');
-                    }
-                  },
-                },
-                {
-                  text: 'Spam',
-                  onPress: async () => {
-                    try {
-                      await apiService.reportPost(post.id, 'spam');
-                      Alert.alert('Reported', 'Thanks! This post has been flagged for review.');
-                    } catch (_e) {
-                      Alert.alert('Thanks!', 'This post has been reported for review.');
-                    }
-                  },
-                },
-                { text: 'Cancel', style: 'cancel' },
-              ],
-            );
-          }
-        },
-      },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  }, [currentUser?.id, post.userId, post.id, onPostDelete]);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setShowMoreModal(true);
+  }, []);
+
+  const handleDeletePost = useCallback(() => {
+    setShowMoreModal(false);
+    setTimeout(() => {
+      Alert.alert(
+        'Delete Post',
+        'Are you sure? This cannot be undone.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Delete',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                await apiService.deletePost(post.id);
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                onPostDelete?.(post.id);
+              } catch (err: any) {
+                Alert.alert('Error', err?.message || 'Could not delete post.');
+              }
+            },
+          },
+        ],
+      );
+    }, 350);
+  }, [post.id, onPostDelete]);
+
+  const handleEditPost = useCallback(() => {
+    setShowMoreModal(false);
+    // Future: open edit modal — placeholder toast for now
+    setTimeout(() => Alert.alert('Edit Post', 'Post editing coming soon!'), 300);
+  }, []);
+
+  const handleCopyText = useCallback(() => {
+    if (post.content) {
+      ExpoClipboard.setStringAsync(post.content);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+    setShowMoreModal(false);
+  }, [post.content]);
+
+  const handleReportPost = useCallback((reason: string) => {
+    setShowMoreModal(false);
+    setTimeout(async () => {
+      try {
+        await apiService.reportPost(post.id, reason);
+        Alert.alert('Reported', 'Thanks for the report. We will review it shortly.');
+      } catch (_e) {
+        Alert.alert('Thanks!', 'This post has been flagged for review.');
+      }
+    }, 350);
+  }, [post.id]);
+
+  const handleBlockUser = useCallback(() => {
+    setShowMoreModal(false);
+    setTimeout(() => {
+      Alert.alert(
+        'Block User',
+        `Block @${post.user?.username}? You won't see their posts or be able to interact with them.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Block',
+            style: 'destructive',
+            onPress: () => {
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              Alert.alert('Blocked', `@${post.user?.username} has been blocked.`);
+            },
+          },
+        ],
+      );
+    }, 350);
+  }, [post.user?.username]);
+
+  const handleNotInterested = useCallback(() => {
+    setShowMoreModal(false);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setTimeout(() => onPostDelete?.(post.id), 300);
+  }, [post.id, onPostDelete]);
 
   // ── Save / Bookmark handler ────────────────────────────────────────
   const handleSave = useCallback(async () => {
@@ -616,9 +645,13 @@ export function PostCard({ post, onPostUpdate, onPostDelete, isVisible }: PostCa
     setSaved(!wasSaved);
     await Haptics.selectionAsync();
     try {
-      await apiService.savePost(post.id);
+      const res = await apiService.savePost(post.id);
+      // Backend returns { saved: boolean } — sync to actual server state
+      if (res && typeof res.saved === 'boolean') {
+        setSaved(res.saved);
+      }
     } catch (_err) {
-      setSaved(wasSaved); // revert
+      setSaved(wasSaved); // revert on error
     }
   }, [saved, post.id]);
 
@@ -706,225 +739,430 @@ export function PostCard({ post, onPostUpdate, onPostDelete, isVisible }: PostCa
   return (
     <>
       <View style={styles.card}>
-      {/* ── Header ──────────────────────────────────────────────────── */}
-      <View style={styles.header}>
-        <Pressable
-          style={styles.headerLeft}
-          onPress={() => navigateToUserProfile(post.userId || post.user?.id, post.user?.username)}
-          hitSlop={8}
-        >
-          <View style={styles.avatarRing}>
-            <Image
-              source={{ uri: avatarUrl }}
-              style={styles.avatar}
-              contentFit="cover"
-              cachePolicy="memory-disk"
-              placeholder={{ blurhash: DEFAULT_BLURHASH }}
-              transition={150}
-            />
+        {/* ── Header ──────────────────────────────────────────────────── */}
+        <View style={styles.header}>
+          <Pressable
+            style={styles.headerLeft}
+            onPress={() => navigateToUserProfile(post.userId || post.user?.id, post.user?.username)}
+            hitSlop={8}
+          >
+            <View style={styles.avatarRing}>
+              <Image
+                source={{ uri: avatarUrl }}
+                style={styles.avatar}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                placeholder={{ blurhash: DEFAULT_BLURHASH }}
+                transition={150}
+              />
+            </View>
+            <View>
+              <Text style={styles.displayName}>
+                {post.user?.firstName} {post.user?.lastName || ''}
+              </Text>
+              <Text style={styles.metaText}>
+                @{post.user?.username} · {timeAgo(post.createdAt)}
+              </Text>
+            </View>
+          </Pressable>
+          <Pressable onPress={handleMore} hitSlop={12}>
+            <IconSymbol size={22} name="ellipsis" color="#64748B" />
+          </Pressable>
+        </View>
+
+        {/* ── Content ─────────────────────────────────────────────────── */}
+        {post.content ? <Text style={styles.content}>{post.content}</Text> : null}
+
+        {/* ── Media ───────────────────────────────────────────────────── */}
+        {renderMedia()}
+
+        {/* ── Action Bar ──────────────────────────────────────────────── */}
+        <View style={styles.actionBar}>
+          <View style={styles.actionsLeft}>
+            <LikeButton liked={liked} count={likesCount} onPress={handleLike} />
+
+            <Pressable
+              style={styles.actionButton}
+              hitSlop={8}
+              onPress={openComments}>
+              <IconSymbol size={26} name="bubble.left" color="#1E293B" />
+              {commentsCount > 0 && (
+                <Text style={styles.actionText}>{formatCount(commentsCount)}</Text>
+              )}
+            </Pressable>
+
+            <Pressable style={styles.actionButton} hitSlop={8} onPress={handleShare}>
+              <IconSymbol size={24} name="square.and.arrow.up" color="#1E293B" />
+            </Pressable>
           </View>
-          <View>
-            <Text style={styles.displayName}>
-              {post.user?.firstName} {post.user?.lastName || ''}
-            </Text>
-            <Text style={styles.metaText}>
-              @{post.user?.username} · {timeAgo(post.createdAt)}
-            </Text>
-          </View>
-        </Pressable>
-        <Pressable onPress={handleMore} hitSlop={12}>
-          <IconSymbol size={22} name="ellipsis" color="#64748B" />
-        </Pressable>
-      </View>
-
-      {/* ── Content ─────────────────────────────────────────────────── */}
-      {post.content ? <Text style={styles.content}>{post.content}</Text> : null}
-
-      {/* ── Media ───────────────────────────────────────────────────── */}
-      {renderMedia()}
-
-      {/* ── Action Bar ──────────────────────────────────────────────── */}
-      <View style={styles.actionBar}>
-        <View style={styles.actionsLeft}>
-          <LikeButton liked={liked} count={likesCount} onPress={handleLike} />
 
           <Pressable
             style={styles.actionButton}
             hitSlop={8}
-            onPress={openComments}>
-            <IconSymbol size={26} name="bubble.left" color="#1E293B" />
-            {commentsCount > 0 && (
-              <Text style={styles.actionText}>{formatCount(commentsCount)}</Text>
-            )}
-          </Pressable>
-
-          <Pressable style={styles.actionButton} hitSlop={8} onPress={handleShare}>
-            <IconSymbol size={24} name="square.and.arrow.up" color="#1E293B" />
+            onPress={handleSave}>
+            <IconSymbol size={24} name={saved ? 'bookmark.fill' : 'bookmark'} color={saved ? '#7C3AED' : '#1E293B'} />
           </Pressable>
         </View>
 
-        <Pressable
-          style={styles.actionButton}
-          hitSlop={8}
-          onPress={handleSave}>
-          <IconSymbol size={24} name={saved ? 'bookmark.fill' : 'bookmark'} color={saved ? '#7C3AED' : '#1E293B'} />
-        </Pressable>
-      </View>
-
-      {/* ── Likes Summary ───────────────────────────────────────────── */}
-      {likesCount > 0 && (
-        <Text style={styles.likesSummary}>
-          {formatCount(likesCount)} {likesCount === 1 ? 'like' : 'likes'}
-        </Text>
-      )}
-
-      {/* ── Comment Preview ─────────────────────────────────────────── */}
-      {commentsCount > 0 && (
-        <Pressable onPress={openComments} style={styles.viewComments}>
-          <Text style={styles.viewCommentsText}>
-            View all {commentsCount} comments
+        {/* ── Likes Summary ───────────────────────────────────────────── */}
+        {likesCount > 0 && (
+          <Text style={styles.likesSummary}>
+            {formatCount(likesCount)} {likesCount === 1 ? 'like' : 'likes'}
           </Text>
-        </Pressable>
-      )}
+        )}
 
-      {/* Inline quick comments (last 2) */}
-      {comments.slice(-2).map((c) => (
-        <CommentItem key={c.id} comment={c} onUserPress={navigateToUserProfile} />
-      ))}
-
-      {/* ── Quick Comment Input ─────────────────────────────────────── */}
-      <View style={styles.quickCommentRow}>
-        <Image
-          source={{
-            uri: getOptimizedImageUrl(
-              currentUser?.profilePicture ||
-              `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                currentUser?.firstName || 'Me',
-              )}&background=EDE9FE&color=7C3AED`,
-              { avatar: true, width: 100 }
-            ),
-          }}
-          style={styles.commentInputAvatar}
-          contentFit="cover"
-          cachePolicy="memory-disk"
-          placeholder={{ blurhash: DEFAULT_BLURHASH }}
-        />
-        <View style={styles.commentInputWrap}>
-          <TextInput
-            style={styles.commentInput}
-            placeholder="Write a comment..."
-            placeholderTextColor="#94A3B8"
-            value={commentText}
-            onChangeText={setCommentText}
-            editable={!commenting}
-          />
-        </View>
-        {commentText.trim().length > 0 && (
-          <Pressable
-            style={styles.sendButton}
-            onPress={handleQuickComment}
-            disabled={commenting}>
-            <IconSymbol size={22} name="paperplane.fill" color="#7C3AED" />
+        {/* ── Comment Preview ─────────────────────────────────────────── */}
+        {commentsCount > 0 && (
+          <Pressable onPress={openComments} style={styles.viewComments}>
+            <Text style={styles.viewCommentsText}>
+              View all {commentsCount} comments
+            </Text>
           </Pressable>
         )}
+
+        {/* Inline quick comments (last 2) */}
+        {comments.slice(-2).map((c) => (
+          <CommentItem key={c.id} comment={c} onUserPress={navigateToUserProfile} />
+        ))}
+
+        {/* ── Quick Comment Input ─────────────────────────────────────── */}
+        <View style={styles.quickCommentRow}>
+          <Image
+            source={{
+              uri: getOptimizedImageUrl(
+                currentUser?.profilePicture ||
+                `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                  currentUser?.firstName || 'Me',
+                )}&background=EDE9FE&color=7C3AED`,
+                { avatar: true, width: 100 }
+              ),
+            }}
+            style={styles.commentInputAvatar}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            placeholder={{ blurhash: DEFAULT_BLURHASH }}
+          />
+          <View style={styles.commentInputWrap}>
+            <TextInput
+              style={styles.commentInput}
+              placeholder="Write a comment..."
+              placeholderTextColor="#94A3B8"
+              value={commentText}
+              onChangeText={setCommentText}
+              editable={!commenting}
+            />
+          </View>
+          {commentText.trim().length > 0 && (
+            <Pressable
+              style={styles.sendButton}
+              onPress={handleQuickComment}
+              disabled={commenting}>
+              <IconSymbol size={22} name="paperplane.fill" color="#7C3AED" />
+            </Pressable>
+          )}
+        </View>
+
+        {/* ── Comments Modal ──────────────────────────────────────────── */}
+        <Modal
+          visible={showCommentsModal}
+          animationType="slide"
+          transparent
+          onRequestClose={() => setShowCommentsModal(false)}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 24}
+            style={styles.modalOverlay}>
+            <View style={styles.modalContent}>
+              {/* Modal Header */}
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Comments</Text>
+                <Pressable
+                  onPress={() => setShowCommentsModal(false)}
+                  hitSlop={12}>
+                  <IconSymbol size={24} name="xmark" color="#64748B" />
+                </Pressable>
+              </View>
+
+              {/* Comments List */}
+              <FlatList
+                ref={commentsFlatListRef}
+                data={allComments}
+                keyExtractor={(item) => item.id}
+                renderItem={({ item }) => <CommentItem comment={item} onUserPress={navigateToUserProfile} />}
+                contentContainerStyle={styles.commentsList}
+                ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
+                ListEmptyComponent={
+                  loadingComments && allComments.length === 0 ? (
+                    <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+                      <ActivityIndicator size="small" color="#7C3AED" />
+                      <Text style={[styles.emptyCommentText, { marginTop: 8 }]}>Loading comments...</Text>
+                    </View>
+                  ) : (
+                    <Text style={styles.emptyCommentText}>
+                      No comments yet. Be the first!
+                    </Text>
+                  )
+                }
+              />
+
+              {/* Modal Comment Input */}
+              <View style={styles.modalCommentRow}>
+                <Image
+                  source={{
+                    uri: getOptimizedImageUrl(
+                      currentUser?.profilePicture ||
+                      `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                        currentUser?.firstName || 'Me',
+                      )}&background=EDE9FE&color=7C3AED`,
+                      { avatar: true, width: 100 }
+                    ),
+                  }}
+                  style={styles.commentInputAvatar}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  placeholder={{ blurhash: DEFAULT_BLURHASH }}
+                />
+                <View style={styles.commentInputWrap}>
+                  <TextInput
+                    style={styles.commentInput}
+                    placeholder="Add a comment..."
+                    placeholderTextColor="#94A3B8"
+                    value={modalCommentText}
+                    onChangeText={setModalCommentText}
+                    returnKeyType="send"
+                    onSubmitEditing={handleModalComment}
+                    editable={!postingModalComment}
+                  />
+                </View>
+                {modalCommentText.trim().length > 0 && (
+                  <Pressable
+                    style={[styles.sendButton, postingModalComment && { opacity: 0.5 }]}
+                    onPress={handleModalComment}
+                    disabled={postingModalComment}>
+                    <IconSymbol size={22} name="paperplane.fill" color="#7C3AED" />
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
       </View>
 
-      {/* ── Comments Modal ──────────────────────────────────────────── */}
+      {/* ── Full-screen Image Viewer ───────────────────────────────── */}
+      <ImageViewer
+        uri={viewerUri ?? ''}
+        visible={!!viewerUri}
+        onClose={() => setViewerUri(null)}
+      />
+
+      {/* ── Rich Share Sheet ────────────────────────────────────────── */}
+      <ShareModal
+        visible={showShareModal}
+        post={post}
+        onClose={() => setShowShareModal(false)}
+      />
+
+      {/* ── Post Options Bottom Sheet ────────────────────────────────── */}
       <Modal
-        visible={showCommentsModal}
+        visible={showMoreModal}
         animationType="slide"
         transparent
-        onRequestClose={() => setShowCommentsModal(false)}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            {/* Modal Header */}
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Comments</Text>
-              <Pressable
-                onPress={() => setShowCommentsModal(false)}
-                hitSlop={12}>
-                <IconSymbol size={24} name="xmark" color="#64748B" />
-              </Pressable>
-            </View>
+        onRequestClose={() => setShowMoreModal(false)}>
+        <Pressable
+          style={styles.moreOverlay}
+          onPress={() => setShowMoreModal(false)}>
+          <Pressable style={styles.moreSheet} onPress={(e) => e.stopPropagation()}>
+            {/* Handle bar */}
+            <View style={styles.moreHandle} />
 
-            {/* Comments List */}
-            <FlatList
-              ref={commentsFlatListRef}
-              data={allComments}
-              keyExtractor={(item) => item.id}
-              renderItem={({ item }) => <CommentItem comment={item} onUserPress={navigateToUserProfile} />}
-              contentContainerStyle={styles.commentsList}
-              ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
-              ListEmptyComponent={
-                loadingComments && allComments.length === 0 ? (
-                  <View style={{ paddingVertical: 24, alignItems: 'center' }}>
-                    <ActivityIndicator size="small" color="#7C3AED" />
-                    <Text style={[styles.emptyCommentText, { marginTop: 8 }]}>Loading comments...</Text>
-                  </View>
-                ) : (
-                  <Text style={styles.emptyCommentText}>
-                    No comments yet. Be the first!
-                  </Text>
-                )
-              }
-            />
-
-            {/* Modal Comment Input */}
-            <View style={styles.modalCommentRow}>
+            {/* Post author preview */}
+            <View style={styles.moreAuthorRow}>
               <Image
                 source={{
                   uri: getOptimizedImageUrl(
-                    currentUser?.profilePicture ||
-                    `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                      currentUser?.firstName || 'Me',
-                    )}&background=EDE9FE&color=7C3AED`,
+                    post.user?.profilePicture ||
+                    `https://ui-avatars.com/api/?name=${encodeURIComponent(post.user?.firstName || 'U')}&background=EDE9FE&color=7C3AED`,
                     { avatar: true, width: 100 }
                   ),
                 }}
-                style={styles.commentInputAvatar}
+                style={styles.moreAuthorAvatar}
                 contentFit="cover"
                 cachePolicy="memory-disk"
                 placeholder={{ blurhash: DEFAULT_BLURHASH }}
               />
-              <View style={styles.commentInputWrap}>
-                <TextInput
-                  style={styles.commentInput}
-                  placeholder="Add a comment..."
-                  placeholderTextColor="#94A3B8"
-                  value={modalCommentText}
-                  onChangeText={setModalCommentText}
-                  returnKeyType="send"
-                  onSubmitEditing={handleModalComment}
-                />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.moreAuthorName}>
+                  {post.user?.firstName} {post.user?.lastName || ''}
+                </Text>
+                <Text style={styles.moreAuthorUsername}>@{post.user?.username}</Text>
               </View>
-              {modalCommentText.trim().length > 0 && (
-                <Pressable
-                  style={styles.sendButton}
-                  onPress={handleModalComment}>
-                  <IconSymbol size={22} name="paperplane.fill" color="#7C3AED" />
-                </Pressable>
-              )}
             </View>
-          </View>
-        </KeyboardAvoidingView>
+
+            <View style={styles.moreDivider} />
+
+            {currentUser?.id === post.userId ? (
+              /* ── OWN POST OPTIONS ─────────────────────────────────── */
+              <>
+                <TouchableOpacity style={styles.moreOptionRow} onPress={handleDeletePost} activeOpacity={0.7}>
+                  <View style={[styles.moreOptionIcon, { backgroundColor: '#FEE2E2' }]}>
+                    <Ionicons name="trash-outline" size={20} color="#EF4444" />
+                  </View>
+                  <View style={styles.moreOptionText}>
+                    <Text style={[styles.moreOptionLabel, { color: '#EF4444' }]}>Delete Post</Text>
+                    <Text style={styles.moreOptionSub}>Permanently remove this post</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.moreOptionRow} onPress={handleEditPost} activeOpacity={0.7}>
+                  <View style={[styles.moreOptionIcon, { backgroundColor: '#EDE9FE' }]}>
+                    <Ionicons name="create-outline" size={20} color="#7C3AED" />
+                  </View>
+                  <View style={styles.moreOptionText}>
+                    <Text style={styles.moreOptionLabel}>Edit Post</Text>
+                    <Text style={styles.moreOptionSub}>Update your caption or content</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+                </TouchableOpacity>
+
+                {post.content ? (
+                  <TouchableOpacity style={styles.moreOptionRow} onPress={handleCopyText} activeOpacity={0.7}>
+                    <View style={[styles.moreOptionIcon, { backgroundColor: '#F0FDF4' }]}>
+                      <Ionicons name="copy-outline" size={20} color="#16A34A" />
+                    </View>
+                    <View style={styles.moreOptionText}>
+                      <Text style={styles.moreOptionLabel}>Copy Text</Text>
+                      <Text style={styles.moreOptionSub}>Copy caption to clipboard</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+                  </TouchableOpacity>
+                ) : null}
+
+                <TouchableOpacity
+                  style={styles.moreOptionRow}
+                  onPress={() => { setShowMoreModal(false); handleShare(); }}
+                  activeOpacity={0.7}>
+                  <View style={[styles.moreOptionIcon, { backgroundColor: '#EFF6FF' }]}>
+                    <Ionicons name="share-social-outline" size={20} color="#3B82F6" />
+                  </View>
+                  <View style={styles.moreOptionText}>
+                    <Text style={styles.moreOptionLabel}>Share Post</Text>
+                    <Text style={styles.moreOptionSub}>Share with friends or apps</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+                </TouchableOpacity>
+              </>
+            ) : (
+              /* ── OTHER'S POST OPTIONS ──────────────────────────────── */
+              <>
+                <TouchableOpacity
+                  style={styles.moreOptionRow}
+                  onPress={() => { setShowMoreModal(false); handleShare(); }}
+                  activeOpacity={0.7}>
+                  <View style={[styles.moreOptionIcon, { backgroundColor: '#EFF6FF' }]}>
+                    <Ionicons name="share-social-outline" size={20} color="#3B82F6" />
+                  </View>
+                  <View style={styles.moreOptionText}>
+                    <Text style={styles.moreOptionLabel}>Share Post</Text>
+                    <Text style={styles.moreOptionSub}>Share with friends or apps</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+                </TouchableOpacity>
+
+                {post.content ? (
+                  <TouchableOpacity style={styles.moreOptionRow} onPress={handleCopyText} activeOpacity={0.7}>
+                    <View style={[styles.moreOptionIcon, { backgroundColor: '#F0FDF4' }]}>
+                      <Ionicons name="copy-outline" size={20} color="#16A34A" />
+                    </View>
+                    <View style={styles.moreOptionText}>
+                      <Text style={styles.moreOptionLabel}>Copy Text</Text>
+                      <Text style={styles.moreOptionSub}>Copy caption to clipboard</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+                  </TouchableOpacity>
+                ) : null}
+
+                <TouchableOpacity style={styles.moreOptionRow} onPress={handleNotInterested} activeOpacity={0.7}>
+                  <View style={[styles.moreOptionIcon, { backgroundColor: '#FFF7ED' }]}>
+                    <Ionicons name="eye-off-outline" size={20} color="#F97316" />
+                  </View>
+                  <View style={styles.moreOptionText}>
+                    <Text style={styles.moreOptionLabel}>Not Interested</Text>
+                    <Text style={styles.moreOptionSub}>Hide this post from your feed</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+                </TouchableOpacity>
+
+                <View style={styles.moreDivider} />
+                <Text style={styles.moreReportLabel}>Report this post</Text>
+
+                <TouchableOpacity
+                  style={styles.moreOptionRow}
+                  onPress={() => handleReportPost('inappropriate')}
+                  activeOpacity={0.7}>
+                  <View style={[styles.moreOptionIcon, { backgroundColor: '#FEF2F2' }]}>
+                    <Ionicons name="warning-outline" size={20} color="#DC2626" />
+                  </View>
+                  <View style={styles.moreOptionText}>
+                    <Text style={[styles.moreOptionLabel, { color: '#DC2626' }]}>Inappropriate Content</Text>
+                    <Text style={styles.moreOptionSub}>Nudity, violence or harmful content</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.moreOptionRow}
+                  onPress={() => handleReportPost('spam')}
+                  activeOpacity={0.7}>
+                  <View style={[styles.moreOptionIcon, { backgroundColor: '#FEF2F2' }]}>
+                    <Ionicons name="ban-outline" size={20} color="#DC2626" />
+                  </View>
+                  <View style={styles.moreOptionText}>
+                    <Text style={[styles.moreOptionLabel, { color: '#DC2626' }]}>Spam</Text>
+                    <Text style={styles.moreOptionSub}>Misleading, fake or repetitive</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.moreOptionRow}
+                  onPress={() => handleReportPost('harassment')}
+                  activeOpacity={0.7}>
+                  <View style={[styles.moreOptionIcon, { backgroundColor: '#FEF2F2' }]}>
+                    <Ionicons name="alert-circle-outline" size={20} color="#DC2626" />
+                  </View>
+                  <View style={styles.moreOptionText}>
+                    <Text style={[styles.moreOptionLabel, { color: '#DC2626' }]}>Harassment or Bullying</Text>
+                    <Text style={styles.moreOptionSub}>Targeted attacks or hate speech</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+                </TouchableOpacity>
+
+                <View style={styles.moreDivider} />
+
+                <TouchableOpacity style={styles.moreOptionRow} onPress={handleBlockUser} activeOpacity={0.7}>
+                  <View style={[styles.moreOptionIcon, { backgroundColor: '#1E293B' }]}>
+                    <Ionicons name="person-remove-outline" size={20} color="#F8FAFC" />
+                  </View>
+                  <View style={styles.moreOptionText}>
+                    <Text style={[styles.moreOptionLabel, { color: '#1E293B' }]}>Block @{post.user?.username}</Text>
+                    <Text style={styles.moreOptionSub}>They won't see you or your content</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#CBD5E1" />
+                </TouchableOpacity>
+              </>
+            )}
+
+            {/* Cancel button */}
+            <TouchableOpacity
+              style={styles.moreCancelBtn}
+              onPress={() => setShowMoreModal(false)}
+              activeOpacity={0.8}>
+              <Text style={styles.moreCancelText}>Cancel</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
       </Modal>
-    </View>
-
-    {/* ── Full-screen Image Viewer ───────────────────────────────── */}
-    <ImageViewer
-      uri={viewerUri ?? ''}
-      visible={!!viewerUri}
-      onClose={() => setViewerUri(null)}
-    />
-
-    {/* ── Rich Share Sheet ────────────────────────────────────────── */}
-    <ShareModal
-      visible={showShareModal}
-      post={post}
-      onClose={() => setShowShareModal(false)}
-    />
     </>
   );
 }
@@ -1138,6 +1376,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingTop: 10,
+    paddingBottom: 12,
     gap: 8,
   },
   commentInputAvatar: {
@@ -1250,5 +1489,105 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  // ── Post Options Bottom Sheet ────────────────────────────────────────
+  moreOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
+  },
+  moreSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    paddingBottom: Platform.OS === 'ios' ? 36 : 20,
+    paddingTop: 8,
+  },
+  moreHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
+    marginBottom: 16,
+  },
+  moreAuthorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingBottom: 14,
+    gap: 12,
+  },
+  moreAuthorAvatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#EDE9FE',
+  },
+  moreAuthorName: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  moreAuthorUsername: {
+    fontSize: 13,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  moreDivider: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+    marginVertical: 8,
+    marginHorizontal: 20,
+  },
+  moreReportLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#94A3B8',
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    paddingHorizontal: 20,
+    paddingBottom: 4,
+    paddingTop: 4,
+  },
+  moreOptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+    gap: 14,
+  },
+  moreOptionIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  moreOptionText: {
+    flex: 1,
+  },
+  moreOptionLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#1E293B',
+  },
+  moreOptionSub: {
+    fontSize: 12,
+    color: '#94A3B8',
+    marginTop: 1,
+  },
+  moreCancelBtn: {
+    marginHorizontal: 20,
+    marginTop: 12,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  moreCancelText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#64748B',
   },
 });

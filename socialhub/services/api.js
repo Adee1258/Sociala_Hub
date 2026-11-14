@@ -215,11 +215,12 @@ const computeSha1 = (str) => {
 };
 
 // Retrieve signed upload parameters (backend signature preferred, instant local fallback)
-const getCloudinarySignature = async () => {
+const getCloudinarySignature = async (isVideo = false) => {
+  const resourceType = isVideo ? 'video' : 'auto';
   try {
     const token = await apiService.getToken();
     if (token) {
-      const res = await fetch(`${API_BASE_URL}/posts/upload-signature`, {
+      const res = await fetch(`${API_BASE_URL}/posts/upload-signature?resourceType=${resourceType}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       if (res.ok) {
@@ -230,14 +231,17 @@ const getCloudinarySignature = async () => {
   } catch (_e) {}
 
   // Instant zero-latency fallback: local signed timestamp
+  // resource_type MUST be included in the signed string when it is sent in the request,
+  // otherwise Cloudinary returns 400 Invalid Signature (this was the video upload bug).
   const timestamp = Math.round(new Date().getTime() / 1000);
   const folder = 'socialhub/posts';
-  const toSign = `folder=${folder}&timestamp=${timestamp}${CLOUDINARY_API_SECRET}`;
+  const toSign = `folder=${folder}&resource_type=${resourceType}&timestamp=${timestamp}${CLOUDINARY_API_SECRET}`;
   const signature = computeSha1(toSign);
   return {
     signature,
     timestamp,
     folder,
+    resourceType,
     apiKey: CLOUDINARY_API_KEY,
     cloudName: CLOUDINARY_CLOUD_NAME,
   };
@@ -246,8 +250,9 @@ const getCloudinarySignature = async () => {
 // Direct upload to Cloudinary (Native & Web)
 // Completely bypasses Vercel 4.5MB serverless limits for images and videos!
 const uploadDirectToCloudinary = async (uri, isVideo) => {
-  const signData = await getCloudinarySignature();
-  const resourceType = isVideo ? 'video' : 'auto';
+  // Pass isVideo so resource_type is included in the Cloudinary signature string
+  const signData = await getCloudinarySignature(isVideo);
+  const resourceType = signData.resourceType || (isVideo ? 'video' : 'auto');
   const uploadUrl = `https://api.cloudinary.com/v1_1/${signData.cloudName}/${resourceType}/upload`;
 
   if (Platform.OS === 'web') {

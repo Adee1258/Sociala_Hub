@@ -240,8 +240,11 @@ router.get('/upload-signature', auth, (req, res) => {
   try {
     const timestamp = Math.round(new Date().getTime() / 1000);
     const folder = 'socialhub/posts';
+    // resource_type MUST be included in the signed params when it will be sent in the upload
+    // request — otherwise Cloudinary returns 400 Invalid Signature for video uploads.
+    const resourceType = req.query.resourceType === 'video' ? 'video' : 'auto';
     const signature = cloudinary.utils.api_sign_request(
-      { timestamp, folder },
+      { timestamp, folder, resource_type: resourceType },
       process.env.CLOUDINARY_API_SECRET
     );
     res.json({
@@ -249,6 +252,7 @@ router.get('/upload-signature', auth, (req, res) => {
       signature,
       timestamp,
       folder,
+      resourceType,
       apiKey: process.env.CLOUDINARY_API_KEY,
       cloudName: process.env.CLOUDINARY_CLOUD_NAME,
     });
