@@ -24,6 +24,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { useGameShell } from './GameShell';
 import {
   TapGameMode, TAP_MODE_META, getTapRank, GAME_REWARDS,
 } from './constants';
@@ -110,6 +111,7 @@ const SpeedRing = ({ taps, maxTaps, color }: { taps: number; maxTaps: number; co
 // Main Component
 // ─────────────────────────────────────────────────────────────
 export default function TapSpeed({ onReward }: TapSpeedProps) {
+  const { isPaused } = useGameShell();
   const [screen, setScreen] = useState<Screen>('mode_select');
   const [mode, setMode] = useState<TapGameMode>('classic');
   const [taps, setTaps] = useState(0);
@@ -171,6 +173,7 @@ export default function TapSpeed({ onReward }: TapSpeedProps) {
     setScreen('playing');
 
     timerRef.current = setInterval(() => {
+      if (isPaused) return;   // freeze when paused
       setTimeLeft(prev => {
         const next = mode === 'survival'
           ? parseFloat((prev - 0.1).toFixed(1))
@@ -195,7 +198,7 @@ export default function TapSpeed({ onReward }: TapSpeedProps) {
 
   // ── Tap handlers ───────────────────────────────────────────
   const handleTap = useCallback((x = SW / 2, y = SH / 2) => {
-    if (screen !== 'playing') return;
+    if (screen !== 'playing' || isPaused) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     tapsRef.current++;
     setTaps(tapsRef.current);

@@ -30,6 +30,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useAuth } from '@/context/AuthContext';
+import { useGameShell } from '../GameShell';
 import ParticleBurst from '../memory/ui/ParticleBurst';
 import {
   BoardState,
@@ -60,6 +61,7 @@ interface TicTacToeProps {
 // ─────────────────────────────────────────────────────────────────────────────
 export default function TicTacToe({ onReward, onClose }: TicTacToeProps) {
   const { user } = useAuth();
+  const { isPaused } = useGameShell();
   const { width: W, height: H } = Dimensions.get('window');
   const SW = W;
   const SH = H;
@@ -165,7 +167,7 @@ export default function TicTacToe({ onReward, onClose }: TicTacToeProps) {
 
   const handleCellPress = useCallback(
     (index: number) => {
-      if (board[index] || turn !== 'X' || winnerResult || isDraw || isAiThinking) return;
+      if (board[index] || turn !== 'X' || winnerResult || isDraw || isAiThinking || isPaused) return;
 
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       animateCell(index);
@@ -208,7 +210,7 @@ export default function TicTacToe({ onReward, onClose }: TicTacToeProps) {
 
   // AI move
   useEffect(() => {
-    if (turn !== 'O' || winnerResult || isDraw) return;
+    if (turn !== 'O' || winnerResult || isDraw || isPaused) return;
     const delay = Math.floor(Math.random() * 500) + 650;
     const timer = setTimeout(() => {
       const aiIdx = getAIMove(board, difficulty);
@@ -242,7 +244,7 @@ export default function TicTacToe({ onReward, onClose }: TicTacToeProps) {
       setTurn('X');
     }, delay);
     return () => clearTimeout(timer);
-  }, [turn, board, winnerResult, isDraw, difficulty, opponent, onReward]);
+  }, [turn, board, winnerResult, isDraw, difficulty, opponent, onReward, isPaused]);
 
   const handleRestart = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -489,14 +491,14 @@ export default function TicTacToe({ onReward, onClose }: TicTacToeProps) {
           </Text>
         </View>
 
-        {/* Quit */}
+        {/* Quit — now handled by GameShell top bar */}
         <TouchableOpacity
           style={[styles.pill, styles.pillMagenta]}
           activeOpacity={0.8}
-          onPress={onClose || handleNextOpponent}
+          onPress={handleNextOpponent}
         >
-          <Ionicons name="exit-outline" size={16} color="#FFF" style={styles.pillIcon} />
-          <Text style={styles.pillText}>{onClose ? 'Quit' : 'Next'}</Text>
+          <Ionicons name="swap-horizontal" size={16} color="#FFF" style={styles.pillIcon} />
+          <Text style={styles.pillText}>Next</Text>
         </TouchableOpacity>
       </View>
     );

@@ -20,6 +20,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { useGameShell } from './GameShell';
 import {
   TriviaQuestion, TriviaCategory, LifelineType,
   CATEGORY_META, LIFELINE_META, GAME_REWARDS,
@@ -152,6 +153,7 @@ const OptionBtn = ({
 // Main Component
 // ─────────────────────────────────────────────────────────────
 export default function TriviaQuiz({ onReward }: TriviaQuizProps) {
+  const { isPaused } = useGameShell();
   const [screen, setScreen] = useState<Screen>('category_select');
   const [level, setLevel] = useState(1);
   const [questions, setQuestions] = useState<TriviaQuestion[]>([]);
@@ -197,7 +199,7 @@ export default function TriviaQuiz({ onReward }: TriviaQuizProps) {
 
   // ── Timer ──────────────────────────────────────────────────
   useEffect(() => {
-    if (screen !== 'playing' || answered || questions.length === 0) return;
+    if (screen !== 'playing' || answered || questions.length === 0 || isPaused) return;
     timerRef.current = setInterval(() => {
       setTimeLeft(prev => {
         if (prev <= 1) {
@@ -209,7 +211,7 @@ export default function TriviaQuiz({ onReward }: TriviaQuizProps) {
       });
     }, 1000);
     return () => clearInterval(timerRef.current!);
-  }, [screen, qIndex, answered, questions.length]);
+  }, [screen, qIndex, answered, questions.length, isPaused]);
 
   const handleTimeout = useCallback(() => {
     setAnswered(true);

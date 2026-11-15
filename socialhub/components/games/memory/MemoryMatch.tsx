@@ -14,6 +14,7 @@ import * as Haptics from 'expo-haptics';
 import { useLevelProgress } from './hooks/useLevelProgress';
 import { useAIGame } from './hooks/useAIGame';
 import { useMemoryGame } from './hooks/useMemoryGame';
+import { useGameShell } from '../GameShell';
 
 // UI Components
 import WorldMap from './ui/WorldMap';
@@ -36,6 +37,7 @@ interface MemoryMatchProps {
 }
 
 export default function MemoryMatch({ onReward }: MemoryMatchProps) {
+  const { isPaused } = useGameShell();
   // ── Hooks ──────────────────────────────────────────────────────────────────────────
 
   const {
@@ -283,10 +285,10 @@ export default function MemoryMatch({ onReward }: MemoryMatchProps) {
           hintsUsed={game.hintsUsed}
           maxHints={MAX_HINTS_PER_LEVEL}
           hintCardIds={game.hintCardIds}
-          onCardPress={game.handleCardPress}
+          onCardPress={isPaused ? () => { } : game.handleCardPress}
           onHint={handleHint}
           onQuit={game.handleQuit}
-          disabled={game.isProcessing || game.screen !== 'playing'}
+          disabled={game.isProcessing || game.screen !== 'playing' || isPaused}
           storyText={game.storyText}
           powerUps={game.activePowerUps}
           onPowerUp={game.usePowerUp}

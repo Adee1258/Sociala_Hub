@@ -14,6 +14,7 @@ import StatsBar from '@/components/games/StatsBar';
 import DailyReward from '@/components/games/DailyReward';
 import LeaderboardSection from '@/components/games/LeaderboardSection';
 import GameModal from '@/components/games/GameModal';
+import GameShell from '@/components/games/GameShell';
 import MemoryMatch from '@/components/games/memory/MemoryMatch';
 import TicTacToe from '@/components/games/TicTacToe';
 import TriviaQuiz from '@/components/games/TriviaQuiz';
@@ -60,6 +61,7 @@ export default function GamesScreen() {
   const [claiming, setClaiming] = useState(false);
   const [activeGame, setActiveGame] = useState<string | null>(null);
   const [activePeriod, setActivePeriod] = useState('alltime');
+  const [restartKey, setRestartKey] = useState(0);
 
   // Header ambient glow animation
   const glowAnim = useRef(new Animated.Value(0)).current;
@@ -139,14 +141,15 @@ export default function GamesScreen() {
   };
 
   const closeGame = () => setActiveGame(null);
+  const handleRestart = () => setRestartKey(k => k + 1);
 
   const getGameComponent = () => {
     switch (activeGame) {
-      case 'memoryMatch': return <MemoryMatch onReward={handleGameReward} />;
-      case 'ticTacToe': return <TicTacToe onReward={handleGameReward} onClose={closeGame} />;
-      case 'trivia': return <TriviaQuiz onReward={handleGameReward} />;
-      case 'tapSpeed': return <TapSpeed onReward={handleGameReward} />;
-      case 'simonSays': return <SimonSays onReward={handleGameReward} />;
+      case 'memoryMatch': return <MemoryMatch key={restartKey} onReward={handleGameReward} />;
+      case 'ticTacToe': return <TicTacToe key={restartKey} onReward={handleGameReward} onClose={closeGame} />;
+      case 'trivia': return <TriviaQuiz key={restartKey} onReward={handleGameReward} />;
+      case 'tapSpeed': return <TapSpeed key={restartKey} onReward={handleGameReward} />;
+      case 'simonSays': return <SimonSays key={restartKey} onReward={handleGameReward} />;
       default: return null;
     }
   };
@@ -276,11 +279,16 @@ export default function GamesScreen() {
       {/* ── Game Modal ── */}
       <GameModal
         visible={activeGame !== null}
-        title={activeGame ? GAME_REWARDS[activeGame as keyof typeof GAME_REWARDS]?.name : ''}
         onClose={closeGame}
-        darkMode={activeGame ? DARK_MODE_GAMES.includes(activeGame) : false}
       >
-        {getGameComponent()}
+        <GameShell
+          title={activeGame ? GAME_REWARDS[activeGame as keyof typeof GAME_REWARDS]?.name ?? '' : ''}
+          accentColor={activeGame ? GAME_ACCENTS[activeGame] : '#7C3AED'}
+          onExit={closeGame}
+          onRestart={handleRestart}
+        >
+          {getGameComponent()}
+        </GameShell>
       </GameModal>
     </View>
   );

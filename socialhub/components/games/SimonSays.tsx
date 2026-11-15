@@ -21,6 +21,7 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { useGameShell } from './GameShell';
 import { SIMON_COLORS, SIMON_COLOR_NAMES, GAME_REWARDS } from './constants';
 
 const { width: SW } = Dimensions.get('window');
@@ -34,6 +35,7 @@ type Screen = 'intro' | 'playing' | 'result';
 type Phase = 'showing' | 'input' | 'correct' | 'wrong' | 'power';
 
 export default function SimonSays({ onReward }: SimonSaysProps) {
+  const { isPaused } = useGameShell();
   const [screen, setScreen] = useState<Screen>('intro');
   const [sequence, setSequence] = useState<number[]>([]);
   const [userInput, setUserInput] = useState<number[]>([]);
@@ -83,6 +85,7 @@ export default function SimonSays({ onReward }: SimonSaysProps) {
 
   // ── Play sequence ──────────────────────────────────────────
   const playSequence = useCallback(async (seq: number[], rnd: number) => {
+    if (isPaused) return;
     setPhase('showing');
     const speed = getFlashSpeed(rnd);
     // Mirror mode: round > 10 → play reversed
@@ -138,7 +141,7 @@ export default function SimonSays({ onReward }: SimonSaysProps) {
 
   // ── Handle pad tap ─────────────────────────────────────────
   const handlePadTap = useCallback((idx: number) => {
-    if (phase !== 'input') return;
+    if (phase !== 'input' || isPaused) return;
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     flashPad(idx, 300);
