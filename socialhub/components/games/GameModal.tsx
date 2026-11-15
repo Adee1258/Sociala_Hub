@@ -8,9 +8,11 @@ interface GameModalProps {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
+  /** Set true for games with dark/neon UI (hides the white header bar entirely) */
+  darkMode?: boolean;
 }
 
-export default function GameModal({ visible, title, onClose, children }: GameModalProps) {
+export default function GameModal({ visible, title, onClose, children, darkMode = false }: GameModalProps) {
   return (
     <Modal
       visible={visible}
@@ -19,14 +21,19 @@ export default function GameModal({ visible, title, onClose, children }: GameMod
       statusBarTranslucent
       hardwareAccelerated>
       <Animated.View entering={FadeIn.duration(200)} style={styles.overlay}>
-        <Animated.View entering={SlideInDown.springify().damping(18)} style={styles.container}>
-          {/* Header */}
-          <View style={styles.header}>
-            <Text style={styles.title}>{title}</Text>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={12}>
-              <IconSymbol size={20} name="xmark" color="#64748B" />
-            </TouchableOpacity>
-          </View>
+        <Animated.View
+          entering={SlideInDown.springify().damping(18)}
+          style={[styles.container, darkMode && styles.containerDark]}
+        >
+          {/* Header — hidden in dark mode (the game renders its own controls) */}
+          {!darkMode && (
+            <View style={styles.header}>
+              <Text style={styles.title}>{title}</Text>
+              <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={12}>
+                <IconSymbol size={20} name="xmark" color="#64748B" />
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* Game content — no ScrollView so game can manage its own layout */}
           <View style={styles.body}>
@@ -50,6 +57,11 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     maxHeight: '92%',
     minHeight: '75%',
+  },
+  containerDark: {
+    backgroundColor: '#050714',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
   },
   header: {
     flexDirection: 'row',

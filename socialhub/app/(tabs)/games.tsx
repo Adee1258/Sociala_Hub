@@ -10,8 +10,8 @@ import StatsBar from '@/components/games/StatsBar';
 import DailyReward from '@/components/games/DailyReward';
 import LeaderboardSection from '@/components/games/LeaderboardSection';
 import GameModal from '@/components/games/GameModal';
-import MemoryMatch from '@/components/games/MemoryMatch';
-import SpinWheel from '@/components/games/SpinWheel';
+import MemoryMatch from '@/components/games/memory/MemoryMatch';
+import TicTacToe from '@/components/games/TicTacToe';
 import TriviaQuiz from '@/components/games/TriviaQuiz';
 import TapSpeed from '@/components/games/TapSpeed';
 import SimonSays from '@/components/games/SimonSays';
@@ -117,7 +117,7 @@ export default function GamesScreen() {
   const getGameComponent = () => {
     switch (activeGame) {
       case 'memoryMatch': return <MemoryMatch onReward={handleGameReward} />;
-      case 'spinWheel': return <SpinWheel onReward={handleGameReward} />;
+      case 'ticTacToe': return <TicTacToe onReward={handleGameReward} onClose={closeGame} />;
       case 'trivia': return <TriviaQuiz onReward={handleGameReward} />;
       case 'tapSpeed': return <TapSpeed onReward={handleGameReward} />;
       case 'simonSays': return <SimonSays onReward={handleGameReward} />;
@@ -170,20 +170,21 @@ export default function GamesScreen() {
           ))}
         </View>
 
-        <LeaderboardSection 
-          leaderboard={leaderboard} 
-          loading={loading} 
+        <LeaderboardSection
+          leaderboard={leaderboard}
+          loading={loading}
           onRefresh={(period) => {
             setActivePeriod(period);
-          }} 
+          }}
         />
       </ScrollView>
 
       {/* Dynamic Game Modal */}
-      <GameModal 
-        visible={activeGame !== null} 
-        title={activeGame ? GAME_REWARDS[activeGame as keyof typeof GAME_REWARDS]?.name : ''} 
+      <GameModal
+        visible={activeGame !== null}
+        title={activeGame ? GAME_REWARDS[activeGame as keyof typeof GAME_REWARDS]?.name : ''}
         onClose={closeGame}
+        darkMode={activeGame === 'ticTacToe'}
       >
         {getGameComponent()}
       </GameModal>
