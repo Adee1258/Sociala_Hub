@@ -43,7 +43,12 @@ export function ShareModal({ visible, post, onClose }: ShareModalProps) {
     post?.user?.profilePicture ||
     `https://ui-avatars.com/api/?name=${encodeURIComponent(authorName)}&background=EDE9FE&color=7C3AED`;
 
-  const postUrl = post ? `https://socialhub.app/post/${post.id}` : 'https://socialhub.app';
+  // Deep link — opens app directly if installed, otherwise shows a friendly fallback
+  const postUrl = post ? `socialhub://post/${post.id}` : 'socialhub://';
+  // Fallback web URL shown in share text (not an actual clickable link — just context)
+  const shareDisplayText = post
+    ? `Check out this post on SocialHub app`
+    : 'Check out SocialHub';
   const mediaThumbnail = post?.media?.[0]?.url;
 
   // Show a momentary toast banner inside the modal
@@ -79,56 +84,58 @@ export function ShareModal({ visible, post, onClose }: ShareModalProps) {
   const handleCopyLink = useCallback(async () => {
     try {
       await Haptics.selectionAsync();
+      const copyText = `Check out this post by ${authorName} on SocialHub!\n${post?.content ? `"${post.content.trim()}"` : ''}`;
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(postUrl);
-        showToast('Link copied to clipboard!');
+        await navigator.clipboard.writeText(copyText);
+        showToast('Copied to clipboard!');
       } else {
-        // Fallback: Trigger native share sheet with the link so user can copy
         await Share.share(
           Platform.OS === 'ios'
-            ? { url: postUrl }
-            : { message: postUrl, title: `SocialHub post by ${authorName}` }
+            ? { url: postUrl, message: copyText }
+            : { message: copyText, title: `SocialHub post by ${authorName}` }
         );
-        showToast('Link copied to clipboard!');
+        showToast('Copied!');
       }
     } catch (_e) {
-      showToast('Link: ' + postUrl);
+      showToast('Could not copy');
     }
-  }, [postUrl, authorName, showToast]);
+  }, [postUrl, authorName, post, showToast]);
 
   // ── 2. Native System Share Sheet ────────────────────────────────────
   const handleSystemShare = useCallback(async () => {
     if (!post) return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      const postSnippet = post.content ? `"${post.content.trim()}"` : '';
-      const shareMessage = `${authorName} (@${authorUsername}) on SocialHub:\n${postSnippet}\n\n${postUrl}`;
+      const postSnippet = post.content ? `"${post.content.trim()}"` : (post.isReel ? '🎬 Watch this reel' : '📷 Check this photo');
+      const shareMessage = `${authorName} (@${authorUsername}) shared on SocialHub:\n\n${postSnippet}\n\n📲 Download SocialHub app to see more!`;
 
       await Share.share(
         Platform.OS === 'ios'
           ? {
-              title: `SocialHub Post by ${authorName}`,
-              message: shareMessage,
-              url: postUrl,
-            }
+            title: `Post by ${authorName} on SocialHub`,
+            message: shareMessage,
+          }
           : {
-              title: `SocialHub Post by ${authorName}`,
-              message: shareMessage,
-            }
+            title: `Post by ${authorName} on SocialHub`,
+            message: shareMessage,
+          }
       );
     } catch (_err) {
       // User dismissed share dialog
     }
-  }, [post, authorName, authorUsername, postUrl]);
+  }, [post, authorName, authorUsername]);
 
   // ── 3. WhatsApp Direct Share ─────────────────────────────────────────
   const handleWhatsAppShare = useCallback(async () => {
     if (!post) return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      const postSnippet = post.content ? `"${post.content.trim()}"` : '';
+      const postSnippet = post.content
+        ? `"${post.content.trim()}"`
+        : (post.isReel ? '🎬 Watch this reel' : '📷 Check this photo');
+      // No broken link — just clean text that works in WhatsApp
       const text = encodeURIComponent(
-        `Check out this post by ${authorName} on SocialHub:\n${postSnippet}\n${postUrl}`
+        `${authorName} (@${authorUsername}) shared on SocialHub:\n\n${postSnippet}\n\n📲 Download SocialHub to see it!`
       );
       const whatsappUrl = `whatsapp://send?text=${text}`;
 
@@ -143,7 +150,7 @@ export function ShareModal({ visible, post, onClose }: ShareModalProps) {
     } catch (_e) {
       handleSystemShare();
     }
-  }, [post, authorName, postUrl, handleSystemShare]);
+  }, [post, authorName, authorUsername, handleSystemShare]);
 
   // ── 4. In-App Direct Message Share ──────────────────────────────────
   const handleSendToChat = useCallback(
@@ -155,8 +162,8 @@ export function ShareModal({ visible, post, onClose }: ShareModalProps) {
       try {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
-        const shareSnippet = post.content ? `"${post.content.slice(0, 120)}..."` : 'Check out this post';
-        const messageText = `🔗 Shared a post from @${authorUsername}:\n${shareSnippet}\n${postUrl}`;
+        const shareSnippet = post.content ? `"${post.content.slice(0, 120)}"` : 'Check out this post';
+        const messageText = `🔗 Shared a post from @${authorUsername}:\n${shareSnippet}\n\n📲 Open SocialHub to view`;
 
         await apiService.sendMessage({
           conversationId,
@@ -273,8 +280,8 @@ export function ShareModal({ visible, post, onClose }: ShareModalProps) {
                   const cName = c.isGroup
                     ? c.name || 'Group Chat'
                     : other
-                    ? `${other.firstName} ${other.lastName || ''}`.trim()
-                    : 'Chat';
+                      ? `${other.firstName} ${other.lastName || ''}`.trim()
+                      : 'Chat';
                   const cAvatar =
                     other?.profilePicture ||
                     `https://ui-avatars.com/api/?name=${encodeURIComponent(cName)}&background=EDE9FE&color=7C3AED`;
