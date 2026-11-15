@@ -1,13 +1,5 @@
-import React from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withSequence,
-  withTiming,
-  Easing,
-} from 'react-native-reanimated';
+import React, { useEffect, useRef } from 'react';
+import { StyleSheet, View, Text, TouchableOpacity, ActivityIndicator, Animated } from 'react-native';
 
 interface DailyRewardProps {
   claimed: boolean;
@@ -15,129 +7,91 @@ interface DailyRewardProps {
   onClaim: () => void;
 }
 
-const AnimatedTouchable = Animated.createAnimatedComponent(TouchableOpacity);
-
 export default function DailyReward({ claimed, claiming, onClaim }: DailyRewardProps) {
-  const shimmer = useSharedValue(0);
-  const bounce = useSharedValue(1);
+  const bounce = useRef(new Animated.Value(1)).current;
+  const shimmer = useRef(new Animated.Value(0)).current;
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (!claimed) {
-      // Subtle shimmer animation on unclaimed banner
-      shimmer.value = withRepeat(
-        withTiming(1, { duration: 2000, easing: Easing.inOut(Easing.ease) }),
-        -1,
-        true
-      );
-      // Gentle bounce on the claim badge
-      bounce.value = withRepeat(
-        withSequence(
-          withTiming(1.05, { duration: 600 }),
-          withTiming(1, { duration: 600 })
-        ),
-        -1,
-        false
-      );
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(bounce, { toValue: 1.06, duration: 700, useNativeDriver: true }),
+          Animated.timing(bounce, { toValue: 1, duration: 700, useNativeDriver: true }),
+        ])
+      ).start();
+      Animated.loop(
+        Animated.timing(shimmer, { toValue: 1, duration: 2000, useNativeDriver: false })
+      ).start();
     }
   }, [claimed]);
 
-  const badgeStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: claimed ? 1 : bounce.value }],
-  }));
-
-  const bannerGlow = useAnimatedStyle(() => ({
-    opacity: claimed ? 1 : 0.9 + shimmer.value * 0.1,
-  }));
+  const glowOpacity = shimmer.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.5, 1, 0.5] });
 
   return (
-    <AnimatedTouchable
-      style={[
-        styles.dailyBanner,
-        claimed && styles.dailyBannerClaimed,
-        bannerGlow,
-      ]}
+    <TouchableOpacity
+      activeOpacity={0.85}
       disabled={claimed || claiming}
       onPress={onClaim}
-      activeOpacity={0.8}>
-      <View style={styles.iconContainer}>
-        <Text style={styles.giftIcon}>{claimed ? '✅' : '🎁'}</Text>
-      </View>
-      <View style={styles.textContainer}>
-        <Text style={styles.dailyTitle}>
-          {claimed ? 'Daily Reward Claimed' : "Claim Today's Bonus"}
-        </Text>
-        <Text style={styles.dailySub}>
-          {claimed ? 'Come back tomorrow for +150 Coins' : '+150 Coins & +500 XP'}
-        </Text>
-      </View>
-      {claiming ? (
-        <ActivityIndicator color="#FFFFFF" />
-      ) : (
-        <Animated.View style={[styles.claimBadge, badgeStyle]}>
-          <Text style={[styles.claimBadgeText, claimed && styles.claimBadgeTextClaimed]}>
-            {claimed ? '✓ Done' : 'Claim'}
-          </Text>
-        </Animated.View>
-      )}
-    </AnimatedTouchable>
+      style={styles.wrap}
+    >
+      <Animated.View style={[
+        styles.banner,
+        claimed ? styles.bannerClaimed : styles.bannerActive,
+        !claimed && { opacity: glowOpacity },
+      ]}>
+        {/* Icon */}
+        <View style={[styles.iconBox, claimed ? styles.iconBoxClaimed : styles.iconBoxActive]}>
+          <Text style={styles.iconEmoji}>{claimed ? '✅' : '🎁'}</Text>
+        </View>
+
+        {/* Text */}
+        <View style={styles.textCol}>
+          <Text style={styles.title}>{claimed ? 'Daily Reward Claimed!' : "Claim Today's Bonus"}</Text>
+          <Text style={styles.sub}>{claimed ? 'Come back tomorrow for more coins' : '+150 Coins  ·  +500 XP'}</Text>
+        </View>
+
+        {/* CTA */}
+        {claiming ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <Animated.View style={[styles.btn, { transform: [{ scale: claimed ? 1 : bounce }] }]}>
+            <Text style={[styles.btnText, claimed && styles.btnTextClaimed]}>
+              {claimed ? '✓ Done' : 'Claim'}
+            </Text>
+          </Animated.View>
+        )}
+      </Animated.View>
+    </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
-  dailyBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  wrap: { marginBottom: 20 },
+  banner: {
+    flexDirection: 'row', alignItems: 'center',
+    borderRadius: 20, padding: 16, borderWidth: 1.5,
+    shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.6, shadowRadius: 16, elevation: 8,
+  },
+  bannerActive: { backgroundColor: '#071A10', borderColor: '#10B98155', shadowColor: '#10B981' },
+  bannerClaimed: { backgroundColor: '#0D1120', borderColor: 'rgba(255,255,255,0.08)', shadowColor: '#000' },
+
+  iconBox: {
+    width: 48, height: 48, borderRadius: 16,
+    justifyContent: 'center', alignItems: 'center', marginRight: 14,
+  },
+  iconBoxActive: { backgroundColor: 'rgba(16,185,129,0.2)', borderWidth: 1.5, borderColor: 'rgba(16,185,129,0.4)' },
+  iconBoxClaimed: { backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.1)' },
+  iconEmoji: { fontSize: 24 },
+
+  textCol: { flex: 1 },
+  title: { fontSize: 15, fontWeight: '800', color: '#FFFFFF', marginBottom: 2 },
+  sub: { fontSize: 12, color: '#475569', fontWeight: '500' },
+
+  btn: {
+    paddingHorizontal: 16, paddingVertical: 9, borderRadius: 14,
     backgroundColor: '#10B981',
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 20,
-    shadowColor: '#10B981',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 4,
+    shadowColor: '#10B981', shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.7, shadowRadius: 8, elevation: 6,
   },
-  dailyBannerClaimed: {
-    backgroundColor: '#64748B',
-    shadowColor: '#64748B',
-  },
-  iconContainer: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  giftIcon: {
-    fontSize: 22,
-  },
-  textContainer: {
-    flex: 1,
-  },
-  dailyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  dailySub: {
-    fontSize: 12,
-    color: 'rgba(255,255,255,0.8)',
-    marginTop: 2,
-  },
-  claimBadge: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 12,
-  },
-  claimBadgeText: {
-    color: '#10B981',
-    fontWeight: '800',
-    fontSize: 13,
-  },
-  claimBadgeTextClaimed: {
-    color: '#64748B',
-  },
+  btnText: { color: '#FFFFFF', fontWeight: '900', fontSize: 13 },
+  btnTextClaimed: { color: 'rgba(255,255,255,0.5)' },
 });
