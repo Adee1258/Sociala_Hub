@@ -90,10 +90,10 @@ function FlipCard({
   hintFlash,
 }: FlipCardProps) {
   const rot = useSharedValue(card.isMatched ? 180 : 0);
-  const matchScale = useSharedValue(card.isMatched ? 0 : 1);
-  const matchOpacity = useSharedValue(card.isMatched ? 0 : 1);
+  const matchScale = useSharedValue(1);
+  const matchOpacity = useSharedValue(1);
   const breakRotate = useSharedValue(0);
-  const enterScale = useSharedValue(card.isMatched ? 0 : 0);
+  const enterScale = useSharedValue(card.isMatched ? 1 : 0);
   const shakeX = useSharedValue(0);
   const hintOpacity = useSharedValue(0);
   const [particlesActive, setParticlesActive] = React.useState(false);
@@ -101,11 +101,12 @@ function FlipCard({
   const prevFlippedRef = useRef(card.isFlipped);
   const prevMatchedRef = useRef(card.isMatched);
 
-  // Entrance animation for cards not yet matched
+  // Entrance animation for unmatched cards only
   useEffect(() => {
     if (!card.isMatched) {
       enterScale.value = withDelay(Math.min(index * 20, 350), withSpring(1, { damping: 14 }));
     }
+    // already-matched cards start at enterScale 1 (set in initial value above)
   }, []);
 
   // 3D Flip & Match/Break Transition
@@ -115,28 +116,27 @@ function FlipCard({
       easing: Easing.out(Easing.cubic),
     });
 
-    // Detect new match: Pop → Break/Collide → Dissolve to invisible
+    // Detect new match: Pop → settle with green glow (card stays visible)
     if (card.isMatched && !prevMatchedRef.current) {
-      // 1. Pop forward dramatically
+      // 1. Pop forward then settle back to normal size
       matchScale.value = withSequence(
-        withSpring(1.22, { damping: 5, stiffness: 400 }),
-        // 2. Shrink down to 0 (dissolves / breaks)
-        withDelay(300, withTiming(0, { duration: 260, easing: Easing.in(Easing.back(1.5)) }))
+        withSpring(1.18, { damping: 5, stiffness: 400 }),
+        withSpring(1.0, { damping: 10, stiffness: 180 })
       );
 
-      // Playful collision tilt
+      // Playful collision tilt then straighten
       breakRotate.value = withSequence(
-        withTiming((index % 2 === 0 ? 1 : -1) * 12, { duration: 120 }),
+        withTiming((index % 2 === 0 ? 1 : -1) * 10, { duration: 100 }),
         withTiming(0, { duration: 150 })
       );
 
-      // Fade out completely
-      matchOpacity.value = withDelay(340, withTiming(0, { duration: 220 }));
+      // Stay fully visible — no fade out
+      matchOpacity.value = 1;
 
-      // Trigger burst particles around the dissolving card
+      // Trigger burst particles as celebration
       setTimeout(() => {
         setParticlesActive(true);
-      }, 280);
+      }, 180);
     }
 
     // Detect mismatch: shake horizontally
@@ -166,7 +166,7 @@ function FlipCard({
   }, [hintFlash]);
 
   const cardContainerStyle = useAnimatedStyle(() => ({
-    opacity: card.isMatched ? matchOpacity.value : 1,
+    opacity: matchOpacity.value,
     transform: [{ scale: matchScale.value }],
   }));
 
@@ -204,7 +204,7 @@ function FlipCard({
 
   return (
     <View style={[styles.slotContainer, { width: size, height: size }]}>
-      {/* Empty slot outline — shows where card was, preserves grid space! */}
+      {/* Empty slot — preserves grid space when card is not yet matched */}
       <View
         style={[
           styles.emptySlot,
@@ -212,7 +212,7 @@ function FlipCard({
             width: size,
             height: size,
             borderRadius: R,
-            borderColor: card.isMatched ? 'rgba(52, 211, 153, 0.15)' : 'transparent',
+            borderColor: 'transparent',
           },
         ]}
       />
@@ -268,8 +268,13 @@ function FlipCard({
                   width: size,
                   height: size,
                   borderRadius: R,
-                  backgroundColor: card.isMatched ? '#065F46' : '#1E293B',
+                  backgroundColor: card.isMatched ? '#064E3B' : '#1E293B',
                   borderColor: card.isMatched ? '#34D399' : accent + '66',
+                  borderWidth: card.isMatched ? 2 : 1,
+                  shadowColor: card.isMatched ? '#34D399' : 'transparent',
+                  shadowOffset: { width: 0, height: 0 },
+                  shadowOpacity: card.isMatched ? 0.7 : 0,
+                  shadowRadius: card.isMatched ? 8 : 0,
                 },
                 frontStyle,
               ]}

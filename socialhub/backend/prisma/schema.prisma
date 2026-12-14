@@ -126,13 +126,16 @@ model Like {
 }
 
 model Comment {
-  id        String   @id @default(uuid())
-  text      String
-  postId    String
-  userId    String
-  createdAt DateTime @default(now())
-  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id])
+  id              String    @id @default(uuid())
+  text            String
+  postId          String
+  userId          String
+  parentCommentId String?
+  createdAt       DateTime  @default(now())
+  post            Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user            User      @relation(fields: [userId], references: [id])
+  parent          Comment?  @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: SetNull)
+  replies         Comment[] @relation("CommentReplies")
 }
 
 // ─── Saved / Bookmarked Posts ─────────────────────────────────────────────────

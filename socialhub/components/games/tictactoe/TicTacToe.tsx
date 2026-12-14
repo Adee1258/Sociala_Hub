@@ -307,7 +307,7 @@ export default function TicTacToe({ onReward, onClose }: TicTacToeProps) {
       <View
         pointerEvents="box-none"
         style={[
-          StyleSheet.absoluteFillObject,
+          StyleSheet.absoluteFill,
           { alignItems: 'center', justifyContent: 'center' },
         ]}
       >
@@ -519,8 +519,8 @@ export default function TicTacToe({ onReward, onClose }: TicTacToeProps) {
           onPress={() => setShowDiffModal(true)}
           activeOpacity={0.8}
         >
-          <Ionicons name="hardware-chip-outline" size={13} color={CYAN} />
-          <Text style={styles.diffPillText}>AI: {difficulty.toUpperCase()} ▾</Text>
+          <Ionicons name="speedometer-outline" size={13} color={CYAN} />
+          <Text style={styles.diffPillText}>{difficulty === 'casual' ? 'Casual' : difficulty === 'competitive' ? 'Competitive' : 'Grandmaster'} ▾</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.opponentPill} onPress={handleNextOpponent} activeOpacity={0.8}>
@@ -605,7 +605,7 @@ export default function TicTacToe({ onReward, onClose }: TicTacToeProps) {
           onPress={() => setShowDiffModal(false)}
         >
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Select AI Difficulty</Text>
+            <Text style={styles.modalTitle}>Select Difficulty</Text>
             {(['casual', 'competitive', 'grandmaster'] as const).map(mode => (
               <TouchableOpacity
                 key={mode}
@@ -916,7 +916,7 @@ const styles = StyleSheet.create({
 
   // ── Overlay modals ────────────────────────────────────────────────────────
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.80)',
     alignItems: 'center',
     justifyContent: 'center',

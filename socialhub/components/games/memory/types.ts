@@ -93,6 +93,7 @@ export interface RewardResult {
   stars: 1 | 2 | 3;
   comboMultiplier: number;
   hintPenalty: number;
+  timeBonus?: number;
 }
 
 // ── Progress ────────────────────────────────────────────────────────────────────

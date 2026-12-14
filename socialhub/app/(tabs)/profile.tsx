@@ -20,6 +20,7 @@ import { Image } from 'expo-image';
 import { Surface, Text, Avatar, ProgressBar, IconButton } from 'react-native-paper';
 import { Stack, useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
+import { useAppTheme } from '@/context/ThemeContext';
 import apiService from '@/services/api';
 import { createVexoraInstance, onProcessMessage } from '@/ai/profile.handlers';
 import type { VexoraAI } from '@/ai/profile.vexora';
@@ -64,6 +65,7 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const topInset = Math.max(insets.top, Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 0);
   const { user, isLoading, logout, updateUser, socket } = useAuth();
+  const { colors } = useAppTheme();
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string; userId?: string }>();
   const targetParamId = params?.id || params?.userId;
@@ -614,7 +616,8 @@ export default function ProfileScreen() {
   const displayPosts = userPosts;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.bgSecondary }]}>
+      <StatusBar barStyle={colors.statusBarStyle} backgroundColor={colors.bgSecondary} />
       <Stack.Screen options={{ headerShown: false }} />
 
       {/* ── FIXED Top Nav — always above scroll, never blocked ── */}
@@ -705,7 +708,7 @@ export default function ProfileScreen() {
         }
       >
         {/* Profile Stats & Identity Section */}
-        <View style={styles.profileDetailsCard}>
+        <View style={[styles.profileDetailsCard, { backgroundColor: colors.card }]}>
           <View style={styles.avatarMainRow}>
             {/* Tappable Avatar — tap to change profile picture */}
             <TouchableOpacity

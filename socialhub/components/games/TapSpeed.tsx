@@ -401,7 +401,7 @@ export default function TapSpeed({ onReward }: TapSpeedProps) {
   return (
     <LinearGradient colors={['#060A1E', '#0D1120', '#060A1E']} style={styles.root}>
       {/* Ripples */}
-      <View style={StyleSheet.absoluteFillObject} pointerEvents="box-none">
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
         <RippleEffect ripples={ripples} />
       </View>
 

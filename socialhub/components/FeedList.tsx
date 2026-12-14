@@ -14,32 +14,34 @@ import { Text } from 'react-native-paper';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { PostCard, type PostData } from '@/components/PostCard';
 import apiService from '@/services/api';
+import { useAppTheme } from '@/context/ThemeContext';
 
 // ── Loading Skeleton ────────────────────────────────────────────────────
 
 function PostSkeleton() {
+  const { colors } = useAppTheme();
   return (
-    <View style={styles.skeletonCard}>
+    <View style={[styles.skeletonCard, { backgroundColor: colors.card }]}>
       {/* Header */}
       <View style={styles.skeletonHeader}>
-        <View style={[styles.skeletonCircle, { width: 44, height: 44, borderRadius: 22 }]} />
+        <View style={[styles.skeletonCircle, { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.cardMuted }]} />
         <View style={{ gap: 6, flex: 1 }}>
-          <View style={[styles.skeletonBar, { width: 120, height: 12 }]} />
-          <View style={[styles.skeletonBar, { width: 80, height: 10 }]} />
+          <View style={[styles.skeletonBar, { width: 120, height: 12, backgroundColor: colors.cardMuted }]} />
+          <View style={[styles.skeletonBar, { width: 80, height: 10, backgroundColor: colors.cardMuted }]} />
         </View>
       </View>
       {/* Content lines */}
       <View style={styles.skeletonContent}>
-        <View style={[styles.skeletonBar, { width: '100%', height: 14 }]} />
-        <View style={[styles.skeletonBar, { width: '70%', height: 14 }]} />
+        <View style={[styles.skeletonBar, { width: '100%', height: 14, backgroundColor: colors.cardMuted }]} />
+        <View style={[styles.skeletonBar, { width: '70%', height: 14, backgroundColor: colors.cardMuted }]} />
       </View>
       {/* Media placeholder */}
-      <View style={styles.skeletonMedia} />
+      <View style={[styles.skeletonMedia, { backgroundColor: colors.cardMuted }]} />
       {/* Actions */}
       <View style={styles.skeletonActions}>
-        <View style={[styles.skeletonBar, { width: 60, height: 24 }]} />
-        <View style={[styles.skeletonBar, { width: 60, height: 24 }]} />
-        <View style={[styles.skeletonBar, { width: 60, height: 24 }]} />
+        <View style={[styles.skeletonBar, { width: 60, height: 24, backgroundColor: colors.cardMuted }]} />
+        <View style={[styles.skeletonBar, { width: 60, height: 24, backgroundColor: colors.cardMuted }]} />
+        <View style={[styles.skeletonBar, { width: 60, height: 24, backgroundColor: colors.cardMuted }]} />
       </View>
     </View>
   );
@@ -48,13 +50,14 @@ function PostSkeleton() {
 // ── Empty State ──────────────────────────────────────────────────────────
 
 function EmptyFeed({ onRefresh }: { onRefresh: () => void }) {
+  const { colors } = useAppTheme();
   return (
     <View style={styles.emptyContainer}>
-      <View style={styles.emptyIconWrap}>
+      <View style={[styles.emptyIconWrap, { backgroundColor: colors.accentSoft }]}>
         <IconSymbol size={48} name="house.fill" color="#7C3AED" />
       </View>
-      <Text style={styles.emptyTitle}>Your feed is empty</Text>
-      <Text style={styles.emptySubtitle}>
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>Your feed is empty</Text>
+      <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
         Be the first to share something!{'\n'}
         Create a post to get the conversation started.
       </Text>
@@ -68,13 +71,14 @@ function EmptyFeed({ onRefresh }: { onRefresh: () => void }) {
 // ── Error State ──────────────────────────────────────────────────────────
 
 function ErrorState({ onRetry }: { onRetry: () => void }) {
+  const { colors } = useAppTheme();
   return (
     <View style={styles.emptyContainer}>
-      <View style={styles.emptyIconWrap}>
+      <View style={[styles.emptyIconWrap, { backgroundColor: colors.accentSoft }]}>
         <IconSymbol size={48} name="ellipsis" color="#EF4444" />
       </View>
-      <Text style={styles.emptyTitle}>Something went wrong</Text>
-      <Text style={styles.emptySubtitle}>
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>Something went wrong</Text>
+      <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
         We couldn't load your feed.{'\n'}
         Please check your connection and try again.
       </Text>
@@ -99,6 +103,7 @@ interface FeedListProps {
 }
 
 export function FeedList({ onCreatePost, headerComponent, refreshKey, newPost }: FeedListProps) {
+  const { colors } = useAppTheme();
   const [posts, setPosts] = useState<PostData[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -242,7 +247,7 @@ export function FeedList({ onCreatePost, headerComponent, refreshKey, newPost }:
   // Initial loading
   if (loading && posts.length === 0) {
     return (
-      <View style={styles.container}>
+      <View style={[styles.container, { backgroundColor: colors.bg }]}>
         <PostSkeleton />
         <PostSkeleton />
         <PostSkeleton />
@@ -252,11 +257,15 @@ export function FeedList({ onCreatePost, headerComponent, refreshKey, newPost }:
 
   // Error state with no cached data
   if (error && posts.length === 0) {
-    return <ErrorState onRetry={() => fetchFeed(true)} />;
+    return (
+      <View style={[styles.container, { backgroundColor: colors.bg }]}>
+        <ErrorState onRetry={() => fetchFeed(true)} />
+      </View>
+    );
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.bg }]}>
       <FlatList
         ref={flatListRef}
         data={posts}
@@ -297,7 +306,7 @@ export function FeedList({ onCreatePost, headerComponent, refreshKey, newPost }:
           ) : null
         }
         ListEmptyComponent={<EmptyFeed onRefresh={handleRefresh} />}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
+        ItemSeparatorComponent={() => <View style={[styles.separator, { backgroundColor: colors.cardMuted }]} />}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={posts.length === 0 ? styles.emptyList : undefined}
       />

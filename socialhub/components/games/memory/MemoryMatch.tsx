@@ -85,7 +85,8 @@ export default function MemoryMatch({ onReward }: MemoryMatchProps) {
     recordWin,
     recordLoss,
     progress.recentResults,
-    aiFeedback
+    aiFeedback,
+    isPaused
   );
 
   // ── Handle Level Selection ─────────────────────────────────────────────────────────────

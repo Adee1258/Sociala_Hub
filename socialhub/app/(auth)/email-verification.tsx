@@ -30,7 +30,7 @@ export default function EmailVerificationScreen() {
 
   // Countdown timer for resending code
   useEffect(() => {
-    let interval: NodeJS.Timeout;
+    let interval: ReturnType<typeof setInterval>;
     if (resendTimer > 0) {
       interval = setInterval(() => {
         setResendTimer((prev) => prev - 1);
@@ -236,7 +236,7 @@ export default function EmailVerificationScreen() {
                 {Array(6).fill(0).map((_, index) => (
                   <TextInput
                     key={index}
-                    ref={(ref) => (inputRefs.current[index] = ref)}
+                    ref={(ref) => { inputRefs.current[index] = ref; }}
                   style={[
                       styles.otpBox,
                       {

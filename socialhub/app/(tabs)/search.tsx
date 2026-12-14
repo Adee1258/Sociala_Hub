@@ -18,6 +18,7 @@ import { useRouter } from 'expo-router';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import apiService from '@/services/api';
 import * as Haptics from 'expo-haptics';
+import { useAppTheme } from '@/context/ThemeContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getOptimizedImageUrl, DEFAULT_BLURHASH } from '@/utils/cdn';
 
@@ -26,6 +27,7 @@ type TabType = 'all' | 'users' | 'posts' | 'trending';
 export default function SearchScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { colors } = useAppTheme();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<TabType>('all');
   const [loading, setLoading] = useState(false);
@@ -44,7 +46,7 @@ export default function SearchScreen() {
           if (Array.isArray(parsed.users) && parsed.users.length > 0) setUsers(parsed.users);
           if (Array.isArray(parsed.posts) && parsed.posts.length > 0) setPosts(parsed.posts);
           if (Array.isArray(parsed.trendingTags) && parsed.trendingTags.length > 0) setTrendingTags(parsed.trendingTags);
-        } catch (_e) {}
+        } catch (_e) { }
       }
     });
   }, []);
@@ -53,13 +55,7 @@ export default function SearchScreen() {
   const performSearch = useCallback(async (query: string) => {
     const isBlank = !query.trim();
     try {
-      if (isBlank) {
-        // If we already have cached explore items, don't flash spinner
-        setLoading((prev) => (users.length === 0 && posts.length === 0 ? true : false));
-      } else {
-        setLoading(true);
-      }
-
+      setLoading(true);
       const res = await apiService.searchAll(query);
       if (res && res.success) {
         setUsers(res.users || []);
@@ -74,7 +70,7 @@ export default function SearchScreen() {
               posts: (res.posts || []).slice(0, 15),
               trendingTags: (res.trendingTags || []).slice(0, 10),
             })
-          ).catch(() => {});
+          ).catch(() => { });
         }
       }
     } catch (err) {
@@ -82,7 +78,7 @@ export default function SearchScreen() {
     } finally {
       setLoading(false);
     }
-  }, [users.length, posts.length]);
+  }, []); // No array-length deps — those caused a fetch loop on every result update
 
   // Debounced search trigger
   useEffect(() => {
@@ -106,10 +102,10 @@ export default function SearchScreen() {
       prev.map((u) =>
         u.id === userId
           ? {
-              ...u,
-              isFollowing: !isCurrentlyFollowing,
-              followersCount: isCurrentlyFollowing ? u.followersCount - 1 : u.followersCount + 1,
-            }
+            ...u,
+            isFollowing: !isCurrentlyFollowing,
+            followersCount: isCurrentlyFollowing ? u.followersCount - 1 : u.followersCount + 1,
+          }
           : u
       )
     );
@@ -135,20 +131,20 @@ export default function SearchScreen() {
 
   // Header Search Input Component
   const renderHeader = () => (
-    <View style={[styles.headerContainer, { paddingTop: topInset + (Platform.OS === 'ios' ? 6 : 10) }]}>
+    <View style={[styles.headerContainer, { paddingTop: topInset + (Platform.OS === 'ios' ? 6 : 10), backgroundColor: colors.bg, borderBottomColor: colors.borderSubtle }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <TouchableOpacity
           onPress={() => router.back()}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           style={{ padding: 4 }}>
-          <IconSymbol size={22} name="chevron.left" color="#0F172A" />
+          <IconSymbol size={22} name="chevron.left" color={colors.text} />
         </TouchableOpacity>
-        <View style={[styles.searchBar, { flex: 1 }]}>
-          <IconSymbol size={20} name="magnifyingglass" color="#64748B" />
+        <View style={[styles.searchBar, { flex: 1, backgroundColor: colors.inputBg }]}>
+          <IconSymbol size={20} name="magnifyingglass" color={colors.textSecondary} />
           <TextInput
-            style={styles.searchInput}
+            style={[styles.searchInput, { color: colors.text }]}
             placeholder="Search accounts, posts, or tags..."
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={colors.textMuted}
             value={searchQuery}
             onChangeText={setSearchQuery}
             autoCapitalize="none"
@@ -207,7 +203,7 @@ export default function SearchScreen() {
     };
 
     return (
-      <View style={styles.userCard}>
+      <View style={[styles.userCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <TouchableOpacity
           style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}
           onPress={handleProfilePress}
@@ -223,18 +219,18 @@ export default function SearchScreen() {
           />
           <View style={styles.userInfo}>
             <View style={styles.nameRow}>
-              <Text style={styles.displayName} numberOfLines={1}>
+              <Text style={[styles.displayName, { color: colors.text }]} numberOfLines={1}>
                 {item.firstName} {item.lastName}
               </Text>
               {item.isVerified && <Text style={styles.badge}>✓</Text>}
             </View>
-            <Text style={styles.username}>@{item.username}</Text>
+            <Text style={[styles.username, { color: colors.textMuted }]}>@{item.username}</Text>
             {item.bio ? (
-              <Text style={styles.userBio} numberOfLines={1}>
+              <Text style={[styles.userBio, { color: colors.textSecondary }]} numberOfLines={1}>
                 {item.bio}
               </Text>
             ) : null}
-            <Text style={styles.followersText}>{item.followersCount || 0} followers</Text>
+            <Text style={[styles.followersText, { color: colors.textMuted }]}>{item.followersCount || 0} followers</Text>
           </View>
         </TouchableOpacity>
         <TouchableOpacity
@@ -263,7 +259,7 @@ export default function SearchScreen() {
     };
 
     return (
-      <View style={styles.postCard}>
+      <View style={[styles.postCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <TouchableOpacity
           style={styles.postHeader}
           onPress={handleProfilePress}
@@ -278,13 +274,13 @@ export default function SearchScreen() {
             transition={100}
           />
           <View style={{ flex: 1 }}>
-            <Text style={styles.postAuthor}>
+            <Text style={[styles.postAuthor, { color: colors.text }]}>
               {item.user?.firstName} {item.user?.lastName}
             </Text>
-            <Text style={styles.postTime}>@{item.user?.username}</Text>
+            <Text style={[styles.postTime, { color: colors.textMuted }]}>@{item.user?.username}</Text>
           </View>
         </TouchableOpacity>
-        {item.content ? <Text style={styles.postContent}>{item.content}</Text> : null}
+        {item.content ? <Text style={[styles.postContent, { color: colors.textSecondary }]}>{item.content}</Text> : null}
         {item.media && item.media.length > 0 ? (
           <Image
             source={{ uri: getOptimizedImageUrl(item.media[0].url, { width: 720, quality: 'auto' }) }}
@@ -311,8 +307,8 @@ export default function SearchScreen() {
 
   // Main content render
   return (
-    <View style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+    <View style={[styles.container, { backgroundColor: colors.bgSecondary }]}>
+      <StatusBar barStyle={colors.statusBarStyle} backgroundColor={colors.bg} />
       {renderHeader()}
 
       {loading && !refreshing ? (

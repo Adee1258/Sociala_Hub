@@ -19,6 +19,7 @@ import { IconSymbol } from '@/components/ui/icon-symbol';
 import apiService from '@/services/api';
 import * as Haptics from 'expo-haptics';
 import { useAuth } from '@/context/AuthContext';
+import { useAppTheme } from '@/context/ThemeContext';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getOptimizedImageUrl, DEFAULT_BLURHASH } from '@/utils/cdn';
 
@@ -28,6 +29,7 @@ export default function NotificationsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { socket, setNotificationCount } = useAuth();
+  const { colors } = useAppTheme();
   const [notifications, setNotifications] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [filter, setFilter] = useState<FilterType>('ALL');
@@ -44,25 +46,22 @@ export default function NotificationsScreen() {
             setNotifications(parsed);
             setLoading(false);
           }
-        } catch (_e) {}
+        } catch (_e) { }
       }
     });
   }, []);
 
   const fetchNotifications = useCallback(async () => {
     try {
-      if (notifications.length === 0) {
-        setLoading(true);
-      }
+      setLoading(true);
       const res = await apiService.getNotifications();
       if (res && res.success) {
         const notifs = res.notifications || [];
         setNotifications(notifs);
         setUnreadCount(res.unreadCount || 0);
-        // Seed the context badge with the real count from the API
         setNotificationCount(res.unreadCount || 0);
         if (notifs.length > 0) {
-          AsyncStorage.setItem('socialhub_cached_notifs', JSON.stringify(notifs.slice(0, 30))).catch(() => {});
+          AsyncStorage.setItem('socialhub_cached_notifs', JSON.stringify(notifs.slice(0, 30))).catch(() => { });
         }
       }
     } catch (err) {
@@ -70,7 +69,7 @@ export default function NotificationsScreen() {
     } finally {
       setLoading(false);
     }
-  }, [setNotificationCount, notifications.length]);
+  }, [setNotificationCount]); // notifications.length removed — was causing infinite fetch loop
 
   useEffect(() => {
     fetchNotifications();
@@ -114,8 +113,12 @@ export default function NotificationsScreen() {
 
   const handleDeleteItem = async (id: string) => {
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    const item = notifications.find((n) => n.id === id);
     setNotifications((prev) => prev.filter((n) => n.id !== id));
-    setUnreadCount((c) => Math.max(0, c - 1));
+    // Only decrement if it was unread
+    if (item && !item.isRead) {
+      setUnreadCount((c) => Math.max(0, c - 1));
+    }
     try {
       await apiService.deleteNotification(id);
     } catch (_e) {
@@ -137,7 +140,7 @@ export default function NotificationsScreen() {
             setNotifications([]);
             setUnreadCount(0);
             setNotificationCount(0);
-            AsyncStorage.removeItem('socialhub_cached_notifs').catch(() => {});
+            AsyncStorage.removeItem('socialhub_cached_notifs').catch(() => { });
             try {
               await apiService.clearAllNotifications();
             } catch (_e) {
@@ -207,6 +210,14 @@ export default function NotificationsScreen() {
         setUnreadCount((c) => Math.max(0, c - 1));
         await apiService.markNotificationsRead([item.id] as any);
       }
+
+      // LIKE / COMMENT → navigate directly to the post
+      if ((item.type === 'LIKE' || item.type === 'COMMENT') && item.postId) {
+        router.push(`/post/${item.postId}` as any);
+        return;
+      }
+
+      // FOLLOW → navigate to sender's profile
       const targetId = sender?.id || sender?.username;
       if (targetId) {
         const fullName = `${sender?.firstName || ''} ${sender?.lastName || ''}`.trim() || sender?.username;
@@ -223,7 +234,11 @@ export default function NotificationsScreen() {
 
     return (
       <TouchableOpacity
-        style={[styles.notificationCard, !item.isRead && styles.unreadCard]}
+        style={[
+          styles.notificationCard,
+          { backgroundColor: colors.card, borderBottomColor: colors.borderSubtle },
+          !item.isRead && [styles.unreadCard, { backgroundColor: colors.accentSoft }],
+        ]}
         onPress={handlePress}
         activeOpacity={0.7}
       >
@@ -243,10 +258,10 @@ export default function NotificationsScreen() {
 
         <View style={styles.contentBox}>
           {isSystem ? (
-            <Text style={styles.messageText}>{item.message}</Text>
+            <Text style={[styles.messageText, { color: colors.textSecondary }]}>{item.message}</Text>
           ) : (
-            <Text style={styles.messageText}>
-              <Text style={styles.senderName}>
+            <Text style={[styles.messageText, { color: colors.textSecondary }]}>
+              <Text style={[styles.senderName, { color: colors.text }]}>
                 {sender?.firstName} {sender?.lastName}
               </Text>{' '}
               {item.type === 'LIKE' && 'liked your post.'}
@@ -254,7 +269,7 @@ export default function NotificationsScreen() {
               {item.type === 'FOLLOW' && 'started following you.'}
             </Text>
           )}
-          <Text style={styles.timeText}>{formatTime(item.createdAt)}</Text>
+          <Text style={[styles.timeText, { color: colors.textMuted }]}>{formatTime(item.createdAt)}</Text>
         </View>
 
         <View style={styles.rightActions}>
@@ -277,18 +292,18 @@ export default function NotificationsScreen() {
   );
 
   return (
-    <View style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+    <View style={[styles.container, { backgroundColor: colors.bgSecondary }]}>
+      <StatusBar barStyle={colors.statusBarStyle} backgroundColor={colors.bg} />
       {/* Header */}
-      <View style={[styles.header, { paddingTop: topInset + (Platform.OS === 'ios' ? 6 : 10) }]}>
+      <View style={[styles.header, { paddingTop: topInset + (Platform.OS === 'ios' ? 6 : 10), backgroundColor: colors.bg, borderBottomColor: colors.border }]}>
         <View style={styles.titleRow}>
           <TouchableOpacity
             onPress={() => router.back()}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             style={{ marginRight: 10, padding: 2 }}>
-            <IconSymbol size={22} name="chevron.left" color="#0F172A" />
+            <IconSymbol size={22} name="chevron.left" color={colors.text} />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Notifications</Text>
+          <Text style={[styles.headerTitle, { color: colors.text }]}>Notifications</Text>
           {unreadCount > 0 && (
             <View style={styles.badge}>
               <Text style={styles.badgeText}>{unreadCount}</Text>

@@ -43,14 +43,14 @@ const STATUS_BAR_HEIGHT = Platform.OS === 'android' ? 28 : 44;
 // ─────────────────────────────────────────────────────────────
 interface GameContextValue {
   isPaused: boolean;
-  onPause:  () => void;
+  onPause: () => void;
   onResume: () => void;
 }
 
 const GameContext = createContext<GameContextValue>({
   isPaused: false,
-  onPause:  () => {},
-  onResume: () => {},
+  onPause: () => { },
+  onResume: () => { },
 });
 
 export const useGameShell = () => useContext(GameContext);
@@ -59,11 +59,11 @@ export const useGameShell = () => useContext(GameContext);
 // Props
 // ─────────────────────────────────────────────────────────────
 interface GameShellProps {
-  title:      string;
+  title: string;
   accentColor?: string;
-  onExit:     () => void;
-  onRestart:  () => void;
-  children:   React.ReactNode;
+  onExit: () => void;
+  onRestart: () => void;
+  children: React.ReactNode;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -76,17 +76,53 @@ export default function GameShell({
   onRestart,
   children,
 }: GameShellProps) {
-  const [isPaused,      setIsPaused     ] = useState(false);
-  const [showSettings,  setShowSettings ] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const overlayAnim = useRef(new Animated.Value(0)).current;
+  const settingsAnim = useRef(new Animated.Value(0)).current;
 
   const showOverlay = (val: boolean) => {
     Animated.timing(overlayAnim, {
-      toValue:        val ? 1 : 0,
-      duration:       220,
+      toValue: val ? 1 : 0,
+      duration: 220,
       useNativeDriver: true,
     }).start();
   };
+
+  const openSettings = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    setShowSettings(true);
+    Animated.spring(settingsAnim, {
+      toValue: 1,
+      friction: 8,
+      tension: 120,
+      useNativeDriver: true,
+    }).start();
+  }, []);
+
+  const closeSettings = useCallback(() => {
+    Animated.timing(settingsAnim, {
+      toValue: 0,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => setShowSettings(false));
+  }, []);
+
+  const handleSettingsRestart = useCallback(() => {
+    closeSettings();
+    setTimeout(() => {
+      setIsPaused(false);
+      onRestart();
+    }, 200);
+  }, [onRestart, closeSettings]);
+
+  const handleSettingsExit = useCallback(() => {
+    closeSettings();
+    setTimeout(() => {
+      setIsPaused(false);
+      onExit();
+    }, 200);
+  }, [onExit, closeSettings]);
 
   const handlePause = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -119,16 +155,18 @@ export default function GameShell({
   }, [onExit]);
 
   const overlayOpacity = overlayAnim.interpolate({
-    inputRange:  [0, 1],
+    inputRange: [0, 1],
     outputRange: [0, 1],
   });
   const overlayScale = overlayAnim.interpolate({
-    inputRange:  [0, 1],
+    inputRange: [0, 1],
     outputRange: [0.92, 1],
   });
 
+  const effectivePaused = isPaused || showSettings;
+
   return (
-    <GameContext.Provider value={{ isPaused, onPause: handlePause, onResume: handleResume }}>
+    <GameContext.Provider value={{ isPaused: effectivePaused, onPause: handlePause, onResume: handleResume }}>
       <View style={styles.root}>
 
         {/* ── Top Bar ─────────────────────────────────────── */}
@@ -155,14 +193,14 @@ export default function GameShell({
               />
             </TouchableOpacity>
 
-            {/* Restart */}
+            {/* Settings / Gear */}
             <TouchableOpacity
-              onPress={handleRestart}
-              style={[styles.iconBtn, { borderColor: '#F59E0B55', backgroundColor: '#F59E0B18' }]}
+              onPress={openSettings}
+              style={[styles.iconBtn, { borderColor: '#94A3B855', backgroundColor: '#94A3B818' }]}
               activeOpacity={0.75}
               hitSlop={8}
             >
-              <Ionicons name="reload" size={17} color="#F59E0B" />
+              <Ionicons name="settings-outline" size={18} color="#94A3B8" />
             </TouchableOpacity>
 
             {/* Exit */}
@@ -243,6 +281,63 @@ export default function GameShell({
           </Animated.View>
         )}
 
+        {/* ── Settings Overlay ─────────────────────────────── */}
+        {showSettings && (
+          <Animated.View
+            style={[styles.overlay, { opacity: settingsAnim }]}
+          >
+            <Animated.View
+              style={[
+                styles.pauseCard,
+                { borderColor: '#94A3B8', shadowColor: '#7C3AED' },
+                { transform: [{ scale: settingsAnim.interpolate({ inputRange: [0, 1], outputRange: [0.88, 1] }) }] },
+              ]}
+            >
+              {/* Gear icon */}
+              <View style={[styles.pauseIconCircle, { borderColor: '#94A3B855', backgroundColor: '#94A3B812' }]}>
+                <Ionicons name="settings" size={34} color="#94A3B8" />
+              </View>
+
+              <Text style={styles.pauseTitle}>SETTINGS</Text>
+              <Text style={styles.pauseSub}>{title}</Text>
+
+              <View style={styles.pauseBtns}>
+
+                {/* Resume / Close settings */}
+                <TouchableOpacity
+                  style={[styles.pauseBtn, { backgroundColor: accentColor, shadowColor: accentColor }]}
+                  onPress={closeSettings}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="play" size={18} color="#FFFFFF" />
+                  <Text style={styles.pauseBtnText}>Resume Game</Text>
+                </TouchableOpacity>
+
+                {/* Replay / Restart */}
+                <TouchableOpacity
+                  style={[styles.pauseBtnOutline, { borderColor: '#F59E0B88' }]}
+                  onPress={handleSettingsRestart}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="reload" size={16} color="#F59E0B" />
+                  <Text style={[styles.pauseBtnOutlineText, { color: '#F59E0B' }]}>Replay</Text>
+                </TouchableOpacity>
+
+                {/* Stop / Exit */}
+                <TouchableOpacity
+                  style={[styles.pauseBtnOutline, { borderColor: '#EF444488' }]}
+                  onPress={handleSettingsExit}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="stop-circle-outline" size={16} color="#EF4444" />
+                  <Text style={[styles.pauseBtnOutlineText, { color: '#EF4444' }]}>Stop & Exit</Text>
+                </TouchableOpacity>
+
+              </View>
+            </Animated.View>
+          </Animated.View>
+        )}
+
       </View>
     </GameContext.Provider>
   );
@@ -313,7 +408,7 @@ const styles = StyleSheet.create({
 
   // ── Pause Overlay ─────────────────────────────────────────
   overlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.82)',
     alignItems: 'center',
     justifyContent: 'center',

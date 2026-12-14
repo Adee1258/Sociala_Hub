@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
+import { useAppTheme } from '@/context/ThemeContext';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import apiService from '@/services/api';
 import * as Haptics from 'expo-haptics';
@@ -27,9 +28,25 @@ export default function MenuScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuth();
+  const { isDark, colors, setDarkMode } = useAppTheme();
 
   const [pushEnabled, setPushEnabled] = useState(true);
-  const [darkMode, setDarkMode] = useState(false);
+
+  React.useEffect(() => {
+    apiService
+      .getNotificationSettings()
+      .then((res: any) => {
+        if (res?.success && res.notifSettings) {
+          setPushEnabled(Boolean(res.notifSettings.systemAnnouncements ?? true));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleTogglePush = async (val: boolean) => {
+    setPushEnabled(val);
+    apiService.updateNotificationSettings({ systemAnnouncements: val, likes: val, comments: val }).catch(() => {});
+  };
 
   // AI Coach Modal State
   const [showAiModal, setShowAiModal] = useState(false);
@@ -78,8 +95,8 @@ export default function MenuScreen() {
   const topInset = Math.max(insets.top, Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 0);
 
   return (
-    <View style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#F8FAFC" />
+    <View style={[styles.container, { backgroundColor: colors.bgSecondary }]}>
+      <StatusBar barStyle={colors.statusBarStyle} backgroundColor={colors.bgSecondary} />
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Top Header */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 16, paddingTop: topInset + (Platform.OS === 'ios' ? 6 : 10) }}>
@@ -87,26 +104,26 @@ export default function MenuScreen() {
             onPress={() => router.back()}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             style={{ padding: 4 }}>
-            <IconSymbol size={22} name="chevron.left" color="#0F172A" />
+            <IconSymbol size={22} name="chevron.left" color={colors.text} />
           </TouchableOpacity>
-          <Text style={[styles.headerTitle, { marginBottom: 0 }]}>Menu & Settings</Text>
+          <Text style={[styles.headerTitle, { marginBottom: 0, color: colors.text }]}>Menu & Settings</Text>
         </View>
 
         {/* Profile Card */}
         <TouchableOpacity
-          style={styles.profileCard}
+          style={[styles.profileCard, { backgroundColor: colors.card, borderColor: colors.border }]}
           onPress={() => router.push('/(tabs)/profile')}>
           <Image source={{ uri: avatarUrl }} style={styles.profileAvatar} />
           <View style={{ flex: 1, marginLeft: 12 }}>
             <View style={styles.nameRow}>
-              <Text style={styles.profileName}>
+              <Text style={[styles.profileName, { color: colors.text }]}>
                 {user?.firstName || 'User'} {user?.lastName || ''}
               </Text>
               <View style={styles.levelBadge}>
                 <Text style={styles.levelText}>Lvl {user?.level || 1}</Text>
               </View>
             </View>
-            <Text style={styles.profileHandle}>@{user?.username || 'username'}</Text>
+            <Text style={[styles.profileHandle, { color: colors.textSecondary }]}>@{user?.username || 'username'}</Text>
             <Text style={styles.viewProfileLink}>View & edit profile →</Text>
           </View>
         </TouchableOpacity>
@@ -128,8 +145,8 @@ export default function MenuScreen() {
         </TouchableOpacity>
 
         {/* Account Settings Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Account</Text>
+        <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>Account</Text>
 
           <TouchableOpacity
             style={styles.rowItem}
@@ -137,8 +154,8 @@ export default function MenuScreen() {
             <View style={[styles.rowIcon, { backgroundColor: '#EDE9FE' }]}>
               <IconSymbol size={20} name="person.fill" color="#7C3AED" />
             </View>
-            <Text style={styles.rowLabel}>Edit Profile Information</Text>
-            <IconSymbol size={16} name="chevron.right" color="#94A3B8" />
+            <Text style={[styles.rowLabel, { color: colors.text }]}>Edit Profile Information</Text>
+            <IconSymbol size={16} name="chevron.right" color={colors.textMuted} />
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -148,35 +165,35 @@ export default function MenuScreen() {
               <IconSymbol size={20} name="envelope.fill" color="#10B981" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.rowLabel}>Email Verification</Text>
-              <Text style={styles.rowSub}>
+              <Text style={[styles.rowLabel, { color: colors.text }]}>Email Verification</Text>
+              <Text style={[styles.rowSub, { color: colors.textSecondary }]}>
                 {user?.emailVerified ? 'Verified ✓' : 'Unverified - Tap to verify'}
               </Text>
             </View>
-            <IconSymbol size={16} name="chevron.right" color="#94A3B8" />
+            <IconSymbol size={16} name="chevron.right" color={colors.textMuted} />
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.rowItem} onPress={() => router.push('/(auth)/forgot-password')}>
             <View style={[styles.rowIcon, { backgroundColor: '#FEF3C7' }]}>
               <IconSymbol size={20} name="lock.fill" color="#D97706" />
             </View>
-            <Text style={styles.rowLabel}>Security & Password</Text>
-            <IconSymbol size={16} name="chevron.right" color="#94A3B8" />
+            <Text style={[styles.rowLabel, { color: colors.text }]}>Security & Password</Text>
+            <IconSymbol size={16} name="chevron.right" color={colors.textMuted} />
           </TouchableOpacity>
         </View>
 
         {/* App Preferences */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Preferences</Text>
+        <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>Preferences</Text>
 
           <View style={styles.rowItem}>
             <View style={[styles.rowIcon, { backgroundColor: '#E0F2FE' }]}>
               <IconSymbol size={20} name="bell.fill" color="#0284C7" />
             </View>
-            <Text style={[styles.rowLabel, { flex: 1 }]}>Push Notifications</Text>
+            <Text style={[styles.rowLabel, { flex: 1, color: colors.text }]}>Push Notifications</Text>
             <Switch
               value={pushEnabled}
-              onValueChange={setPushEnabled}
+              onValueChange={handleTogglePush}
               trackColor={{ false: '#CBD5E1', true: '#C4B5FD' }}
               thumbColor={pushEnabled ? '#7C3AED' : '#F1F5F9'}
             />
@@ -186,34 +203,34 @@ export default function MenuScreen() {
             <View style={[styles.rowIcon, { backgroundColor: '#F3E8FF' }]}>
               <IconSymbol size={20} name="moon.fill" color="#9333EA" />
             </View>
-            <Text style={[styles.rowLabel, { flex: 1 }]}>Dark Mode</Text>
+            <Text style={[styles.rowLabel, { flex: 1, color: colors.text }]}>Dark Mode</Text>
             <Switch
-              value={darkMode}
+              value={isDark}
               onValueChange={setDarkMode}
               trackColor={{ false: '#CBD5E1', true: '#C4B5FD' }}
-              thumbColor={darkMode ? '#7C3AED' : '#F1F5F9'}
+              thumbColor={isDark ? '#7C3AED' : '#F1F5F9'}
             />
           </View>
         </View>
 
         {/* Support & Legal */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Support & About</Text>
+        <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>Support & About</Text>
 
           <TouchableOpacity style={styles.rowItem} onPress={() => router.push('/(auth)/terms')}>
-            <View style={[styles.rowIcon, { backgroundColor: '#F1F5F9' }]}>
-              <IconSymbol size={20} name="doc.text.fill" color="#64748B" />
+            <View style={[styles.rowIcon, { backgroundColor: colors.cardMuted }]}>
+              <IconSymbol size={20} name="doc.text.fill" color={colors.textSecondary} />
             </View>
-            <Text style={styles.rowLabel}>Terms & Privacy Policy</Text>
-            <IconSymbol size={16} name="chevron.right" color="#94A3B8" />
+            <Text style={[styles.rowLabel, { color: colors.text }]}>Terms & Privacy Policy</Text>
+            <IconSymbol size={16} name="chevron.right" color={colors.textMuted} />
           </TouchableOpacity>
 
           <View style={styles.rowItem}>
-            <View style={[styles.rowIcon, { backgroundColor: '#F1F5F9' }]}>
-              <IconSymbol size={20} name="info.circle.fill" color="#64748B" />
+            <View style={[styles.rowIcon, { backgroundColor: colors.cardMuted }]}>
+              <IconSymbol size={20} name="info.circle.fill" color={colors.textSecondary} />
             </View>
-            <Text style={[styles.rowLabel, { flex: 1 }]}>SocialHub Version</Text>
-            <Text style={styles.versionText}>v1.0.0 Pro</Text>
+            <Text style={[styles.rowLabel, { flex: 1, color: colors.text }]}>SocialHub Version</Text>
+            <Text style={[styles.versionText, { color: colors.textMuted }]}>v1.0.0 Pro</Text>
           </View>
         </View>
 

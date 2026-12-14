@@ -23,40 +23,141 @@ import { Ionicons } from '@expo/vector-icons';
 import { CreatePostModal } from '@/components/CreatePostModal';
 import { ShareModal } from '@/components/ShareModal';
 import { useAuth } from '@/context/AuthContext';
+import { useAppTheme } from '@/context/ThemeContext';
 import apiService from '@/services/api';
 import * as Haptics from 'expo-haptics';
 import { getOptimizedImageUrl, getOptimizedVideoUrl, DEFAULT_BLURHASH } from '@/utils/cdn';
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withSequence,
+  withSpring,
+  withTiming,
+  withDelay,
+} from 'react-native-reanimated';
 
 const { width: WINDOW_WIDTH, height: WINDOW_HEIGHT } = Dimensions.get('window');
 
+// ── Reel double-tap heart overlay ───────────────────────────────────────
+function ReelDoubleTapHeart({
+  reelId,
+  likedByMe,
+  onLike,
+  onSingleTap,
+  children,
+}: {
+  reelId: string;
+  likedByMe: boolean;
+  onLike: (id: string, liked: boolean) => void;
+  onSingleTap: () => void;
+  children: React.ReactNode;
+}) {
+  const lastTap = useRef(0);
+  const singleTapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heartScale = useSharedValue(0);
+  const heartOpacity = useSharedValue(0);
+  // Position of the heart (relative to the container)
+  const heartX = useSharedValue(WINDOW_WIDTH / 2 - 45);
+  const heartY = useSharedValue(WINDOW_HEIGHT / 2 - 45);
+
+  const heartStyle = useAnimatedStyle(() => ({
+    position: 'absolute',
+    left: heartX.value,
+    top: heartY.value,
+    transform: [{ scale: heartScale.value }],
+    opacity: heartOpacity.value,
+  }));
+
+  const handleTap = useCallback((evt: any) => {
+    const now = Date.now();
+    const { locationX, locationY } = evt.nativeEvent;
+
+    if (now - lastTap.current < 350) {
+      // ── Double tap ───────────────────────────────────────────────
+      // Cancel the pending single-tap action
+      if (singleTapTimer.current) {
+        clearTimeout(singleTapTimer.current);
+        singleTapTimer.current = null;
+      }
+
+      if (!likedByMe) {
+        onLike(reelId, false);
+      }
+
+      // Position heart at tap location (offset by half the heart size ~45px)
+      heartX.value = (locationX ?? WINDOW_WIDTH / 2) - 45;
+      heartY.value = (locationY ?? WINDOW_HEIGHT / 2) - 45;
+
+      heartScale.value = 0;
+      heartOpacity.value = 1;
+      heartScale.value = withSequence(
+        withSpring(1.3, { damping: 6, stiffness: 180 }),
+        withSpring(1.0, { damping: 10 }),
+      );
+      heartOpacity.value = withDelay(700, withTiming(0, { duration: 300 }));
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    } else {
+      // ── Single tap — wait 350ms to confirm it's not a double tap ──
+      singleTapTimer.current = setTimeout(() => {
+        singleTapTimer.current = null;
+        onSingleTap();
+      }, 350);
+    }
+
+    lastTap.current = now;
+  }, [likedByMe, reelId, onLike, onSingleTap]);
+
+  return (
+    <TouchableOpacity
+      activeOpacity={1}
+      onPress={handleTap}
+      style={StyleSheet.absoluteFill}>
+      {children}
+      <Animated.View
+        pointerEvents="none"
+        style={[heartStyle, {
+          shadowColor: '#FF2D55',
+          shadowOffset: { width: 0, height: 0 },
+          shadowOpacity: 1,
+          shadowRadius: 24,
+        }]}>
+        <Ionicons name="heart" size={90} color="#FF2D55" />
+      </Animated.View>
+    </TouchableOpacity>
+  );
+}
+
 // ── Reel Video Item ──────────────────────────────────────────────────────
-// Fix: isFocused controls play/pause, isScreenFocused pauses on tab switch
+// isFocused controls play/pause, isScreenFocused pauses on tab switch
+// isPaused allows single-tap play/pause toggle on top of focus logic
 function ReelVideoItem({
   url,
   isFocused,
   isMuted,
   isScreenFocused,
+  isPaused,
 }: {
   url: string;
   isFocused: boolean;
   isMuted: boolean;
   isScreenFocused: boolean;
+  isPaused: boolean;
 }) {
   const player = useVideoPlayer({ uri: url }, (p) => {
     p.loop = true;
     p.muted = isMuted;
   });
 
-  // Play only when this item is the current one AND the screen is visible
+  // Play only when focused + screen visible + user hasn't manually paused
   useEffect(() => {
     try {
-      if (isFocused && isScreenFocused) {
+      if (isFocused && isScreenFocused && !isPaused) {
         player.play();
       } else {
         player.pause();
       }
     } catch (_e) { }
-  }, [isFocused, isScreenFocused]);
+  }, [isFocused, isScreenFocused, isPaused]);
 
   useEffect(() => {
     try {
@@ -81,13 +182,16 @@ function ReelCommentItem({
   onLike,
   onReply,
   onUserPress,
+  isReply,
 }: {
   item: any;
   currentUserId?: string;
   onLike: (commentId: string, liked: boolean) => void;
-  onReply: (username: string) => void;
+  onReply: (username: string, commentId: string) => void;
   onUserPress: (id?: string, username?: string) => void;
+  isReply?: boolean;
 }) {
+  const { colors } = useAppTheme();
   const avatarUri = getOptimizedImageUrl(
     item.user?.profilePicture ||
     `https://ui-avatars.com/api/?name=${encodeURIComponent(
@@ -97,14 +201,14 @@ function ReelCommentItem({
   );
 
   return (
-    <View style={styles.commentItem}>
+    <View style={[styles.commentItem, isReply && styles.reelReplyItem]}>
       {/* Avatar */}
       <TouchableOpacity
         onPress={() => onUserPress(item.user?.id, item.user?.username)}
         activeOpacity={0.8}>
         <Image
           source={{ uri: avatarUri }}
-          style={styles.commentAvatar}
+          style={[styles.commentAvatar, isReply && { width: 28, height: 28, borderRadius: 14 }]}
           contentFit="cover"
           cachePolicy="memory-disk"
           placeholder={{ blurhash: DEFAULT_BLURHASH }}
@@ -117,38 +221,41 @@ function ReelCommentItem({
         <TouchableOpacity
           onPress={() => onUserPress(item.user?.id, item.user?.username)}
           activeOpacity={0.7}>
-          <Text style={styles.commentUser}>
+          <Text style={[styles.commentUser, { color: colors.text }]}>
             {item.user?.firstName || ''}{item.user?.lastName ? ` ${item.user.lastName}` : ''}
             <Text style={styles.commentUsername}> @{item.user?.username || 'user'}</Text>
           </Text>
         </TouchableOpacity>
-        <Text style={styles.commentText}>{item.text}</Text>
+        <Text style={[styles.commentText, { color: colors.textSecondary }]}>{item.text}</Text>
 
-        {/* Reply row */}
+        {/* Actions row — time + reply only */}
         <View style={styles.commentActions}>
           <Text style={styles.commentTime}>
             {timeAgo(item.createdAt)}
           </Text>
-          <TouchableOpacity
-            style={styles.commentActionBtn}
-            onPress={() => onReply(item.user?.username || '')}
-            activeOpacity={0.7}>
-            <Text style={styles.commentActionText}>Reply</Text>
-          </TouchableOpacity>
+          {/* Reply button — not shown on replies */}
+          {!isReply && (
+            <TouchableOpacity
+              style={styles.commentActionBtn}
+              onPress={() => onReply(item.user?.username || '', item.id)}
+              activeOpacity={0.7}>
+              <Text style={styles.commentActionText}>Reply</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
 
-      {/* Like button */}
+      {/* Like button — far right, TikTok style */}
       <TouchableOpacity
         style={styles.commentLikeBtn}
         onPress={() => onLike(item.id, !!item.likedByMe)}
         activeOpacity={0.7}>
         <Ionicons
           name={item.likedByMe ? 'heart' : 'heart-outline'}
-          size={16}
+          size={18}
           color={item.likedByMe ? '#EF4444' : '#94A3B8'}
         />
-        {item.likesCount > 0 && (
+        {(item.likesCount ?? 0) > 0 && (
           <Text style={[styles.commentLikeCount, item.likedByMe && { color: '#EF4444' }]}>
             {item.likesCount}
           </Text>
@@ -181,6 +288,7 @@ export default function ReelsScreen() {
     Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 0,
   );
   const { user: currentUser } = useAuth();
+  const { colors } = useAppTheme();
 
   const [reels, setReels] = useState<any[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -188,6 +296,9 @@ export default function ReelsScreen() {
   const [isMuted, setIsMuted] = useState(false);
   const [showCreateReel, setShowCreateReel] = useState(false);
   const [shareItem, setShareItem] = useState<any>(null);
+  // Single-tap play/pause toggle — resets when scrolling to a new reel
+  const [isPaused, setIsPaused] = useState(false);
+  const prevIndexRef = useRef(0);
 
   // Fix: track whether THIS tab/screen is actually focused
   const [isScreenFocused, setIsScreenFocused] = useState(true);
@@ -199,6 +310,11 @@ export default function ReelsScreen() {
   const [commentsList, setCommentsList] = useState<any[]>([]);
   const [postingComment, setPostingComment] = useState(false);
   const commentsListRef = useRef<FlatList>(null);
+  // Reply expand/collapse for reel comments
+  const [expandedReelReplies, setExpandedReelReplies] = useState<Set<string>>(new Set());
+  // Track which comment we're replying to in reels
+  const [reelReplyTo, setReelReplyTo] = useState<{ commentId: string; username: string } | null>(null);
+  const reelCommentInputRef = useRef<TextInput>(null);
 
   // Fix: pause all videos when tab loses focus, resume when back
   useFocusEffect(
@@ -295,12 +411,17 @@ export default function ReelsScreen() {
   // ── Open comments ────────────────────────────────────────────────────
   const handleOpenComments = useCallback(async (reel: any) => {
     setSelectedReel(reel);
-    setCommentsList(reel.comments || []);
+    // Restore cached comments if already fetched for this reel
+    setCommentsList(reel._cachedComments || reel.comments || []);
     setShowComments(true);
     try {
       const res = await apiService.getComments(reel.id);
       if (res?.comments) {
         setCommentsList(res.comments);
+        // Cache fetched comments on the reel so reopening shows them instantly
+        setReels((prev) =>
+          prev.map((r) => (r.id === reel.id ? { ...r, _cachedComments: res.comments } : r))
+        );
       }
     } catch (_e) { }
   }, []);
@@ -322,16 +443,12 @@ export default function ReelsScreen() {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   }, []);
 
-  // ── Reply to comment: prefill input ─────────────────────────────────
-  const handleReply = useCallback((username: string) => {
-    setCommentText(`@${username} `);
-  }, []);
-
   // ── Post comment ─────────────────────────────────────────────────────
   const handleAddComment = useCallback(async () => {
     const text = commentText.trim();
     if (!text || !selectedReel || postingComment) return;
 
+    const targetReplyTo = reelReplyTo;
     setPostingComment(true);
     const tempId = `temp-${Date.now()}`;
     const optimistic = {
@@ -340,6 +457,8 @@ export default function ReelsScreen() {
       createdAt: new Date().toISOString(),
       likedByMe: false,
       likesCount: 0,
+      isReply: !!targetReplyTo,
+      parentCommentId: targetReplyTo?.commentId ?? null,
       user: {
         id: currentUser?.id || 'me',
         firstName: currentUser?.firstName || 'You',
@@ -349,28 +468,67 @@ export default function ReelsScreen() {
       },
     };
 
-    setCommentsList((prev) => [...prev, optimistic]);
+    setCommentsList((prev) => {
+      if (targetReplyTo?.commentId) {
+        const idx = prev.findIndex((c) => c.id === targetReplyTo.commentId);
+        if (idx !== -1) {
+          const next = [...prev];
+          next.splice(idx + 1, 0, optimistic);
+          return next;
+        }
+      }
+      return [...prev, optimistic];
+    });
+    // Auto-expand the parent's replies
+    if (targetReplyTo?.commentId) {
+      setExpandedReelReplies((prev) => new Set(prev).add(targetReplyTo.commentId));
+    }
     setSelectedReel((prev: any) =>
       prev ? { ...prev, commentsCount: (prev.commentsCount || 0) + 1 } : prev,
     );
     setReels((prev) =>
-      prev.map((r) =>
-        r.id === selectedReel.id
-          ? { ...r, commentsCount: (r.commentsCount || 0) + 1 }
-          : r,
-      ),
+      prev.map((r) => {
+        if (r.id !== selectedReel.id) return r;
+        const baseComments = r._cachedComments || r.comments || [];
+        return {
+          ...r,
+          commentsCount: (r.commentsCount || 0) + 1,
+          _cachedComments: [...baseComments, optimistic],
+        };
+      }),
     );
     setCommentText('');
+    setReelReplyTo(null);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
     // Scroll to bottom
     setTimeout(() => commentsListRef.current?.scrollToEnd({ animated: true }), 60);
 
     try {
-      const res = await apiService.addComment(selectedReel.id, text);
+      const res = await apiService.addComment(selectedReel.id, text, targetReplyTo?.commentId ?? null);
       if (res?.comment) {
+        const resolvedParentId = res.comment.parentCommentId ?? targetReplyTo?.commentId ?? null;
+        const realComment = {
+          ...res.comment,
+          likedByMe: false,
+          likesCount: 0,
+          parentCommentId: resolvedParentId,
+          isReply: Boolean(resolvedParentId),
+        };
         setCommentsList((prev) =>
-          prev.map((c) => (c.id === tempId ? { ...res.comment, likedByMe: false, likesCount: 0 } : c)),
+          prev.map((c) => (c.id === tempId ? realComment : c)),
+        );
+        setReels((prev) =>
+          prev.map((r) =>
+            r.id === selectedReel.id
+              ? {
+                  ...r,
+                  _cachedComments: r._cachedComments
+                    ? r._cachedComments.map((c: any) => (c.id === tempId ? realComment : c))
+                    : undefined,
+                }
+              : r,
+          ),
         );
       }
     } catch (_e) {
@@ -381,7 +539,13 @@ export default function ReelsScreen() {
       setReels((prev) =>
         prev.map((r) =>
           r.id === selectedReel.id
-            ? { ...r, commentsCount: Math.max(0, (r.commentsCount || 1) - 1) }
+            ? {
+                ...r,
+                commentsCount: Math.max(0, (r.commentsCount || 1) - 1),
+                _cachedComments: r._cachedComments
+                  ? r._cachedComments.filter((c: any) => c.id !== tempId)
+                  : undefined,
+              }
             : r,
         ),
       );
@@ -390,15 +554,86 @@ export default function ReelsScreen() {
     } finally {
       setPostingComment(false);
     }
-  }, [commentText, selectedReel, postingComment, currentUser]);
+  }, [commentText, selectedReel, postingComment, currentUser, reelReplyTo]);
 
   const onViewableItemsChanged = useRef(({ viewableItems }: any) => {
     if (viewableItems.length > 0) {
-      setCurrentIndex(viewableItems[0].index ?? 0);
+      const newIndex = viewableItems[0].index ?? 0;
+      if (newIndex !== prevIndexRef.current) {
+        prevIndexRef.current = newIndex;
+        setIsPaused(false); // auto-resume when swiping to a new reel
+      }
+      setCurrentIndex(newIndex);
     }
   }).current;
 
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 70 }).current;
+
+  // ── Toggle reply visibility in reel comments ──────────────────────
+  const toggleReelReplies = useCallback((commentId: string) => {
+    setExpandedReelReplies((prev) => {
+      const next = new Set(prev);
+      if (next.has(commentId)) {
+        next.delete(commentId);
+      } else {
+        next.add(commentId);
+      }
+      return next;
+    });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }, []);
+
+  // ── Handle reply tap in reel comments ─────────────────────────────
+  const handleReelReplyTap = useCallback((username: string, commentId: string) => {
+    setReelReplyTo({ commentId, username });
+    setCommentText(`@${username} `);
+    setTimeout(() => reelCommentInputRef.current?.focus(), 100);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }, []);
+
+  // ── Build grouped display list for reel comments ───────────────────
+  const displayReelComments = React.useMemo(() => {
+    const topLevelIds = new Set<string>();
+    const topLevel: any[] = [];
+    const repliesMap = new Map<string, any[]>();
+    const orphanReplies: any[] = [];
+
+    commentsList.forEach((c) => {
+      const pid = c.parentCommentId;
+      if (!pid && !c.isReply) {
+        topLevel.push(c);
+        topLevelIds.add(c.id);
+      }
+    });
+
+    commentsList.forEach((c) => {
+      const pid = c.parentCommentId;
+      if (pid) {
+        if (topLevelIds.has(pid)) {
+          if (!repliesMap.has(pid)) repliesMap.set(pid, []);
+          repliesMap.get(pid)!.push({ ...c, isReply: true });
+        } else {
+          orphanReplies.push(c);
+        }
+      } else if (c.isReply) {
+        orphanReplies.push(c);
+      }
+    });
+
+    const result: any[] = [];
+    topLevel.forEach((c) => {
+      result.push(c);
+      const replies = repliesMap.get(c.id) || [];
+      if (replies.length > 0) {
+        if (expandedReelReplies.has(c.id)) {
+          replies.forEach((r) => result.push(r));
+        }
+        result.push({ __replyToggle: true, parentId: c.id, count: replies.length, id: `__toggle__${c.id}` });
+      }
+    });
+    orphanReplies.forEach((r) => result.push(r));
+    return result;
+  }, [commentsList, expandedReelReplies]);
 
   // ── Render single reel ───────────────────────────────────────────────
   const renderReelItem = ({ item, index }: { item: any; index: number }) => {
@@ -423,12 +658,31 @@ export default function ReelsScreen() {
 
     return (
       <View style={styles.reelContainer}>
-        <ReelVideoItem
-          url={videoUrl}
-          isFocused={isFocused}
-          isMuted={isMuted}
-          isScreenFocused={isScreenFocused}
-        />
+        <ReelDoubleTapHeart
+          reelId={item.id}
+          likedByMe={!!item.likedByMe}
+          onLike={handleLike}
+          onSingleTap={() => setIsPaused((p) => !p)}>
+          <ReelVideoItem
+            url={videoUrl}
+            isFocused={isFocused}
+            isMuted={isMuted}
+            isScreenFocused={isScreenFocused}
+            isPaused={isPaused}
+          />
+        </ReelDoubleTapHeart>
+
+        {/* Play/Pause indicator overlay — visible when paused by single tap */}
+        {isPaused && isFocused && (
+          <View style={styles.pauseOverlay} pointerEvents="none">
+            <View style={styles.pauseIconCircle}>
+              <View style={styles.pauseBars}>
+                <View style={styles.pauseBar} />
+                <View style={styles.pauseBar} />
+              </View>
+            </View>
+          </View>
+        )}
 
         <View
           style={[
@@ -569,26 +823,26 @@ export default function ReelsScreen() {
           style={{ flex: 1 }}>
           <View style={styles.modalOverlay}>
             <TouchableOpacity style={{ flex: 1 }} onPress={() => setShowComments(false)} />
-            <View style={styles.modalSheet}>
+            <View style={[styles.modalSheet, { backgroundColor: colors.card }]}>
               {/* Handle */}
-              <View style={styles.modalHandle} />
+              <View style={[styles.modalHandle, { backgroundColor: colors.border }]} />
 
               {/* Header */}
-              <View style={styles.modalHeader}>
-                <Text style={styles.modalTitle}>
+              <View style={[styles.modalHeader, { borderBottomColor: colors.borderSubtle }]}>
+                <Text style={[styles.modalTitle, { color: colors.text }]}>
                   Comments{selectedReel?.commentsCount > 0 ? ` (${selectedReel.commentsCount})` : ''}
                 </Text>
                 <TouchableOpacity
                   onPress={() => setShowComments(false)}
                   hitSlop={12}>
-                  <Ionicons name="close" size={24} color="#64748B" />
+                  <Ionicons name="close" size={24} color={colors.textSecondary} />
                 </TouchableOpacity>
               </View>
 
               {/* Comments list */}
               <FlatList
                 ref={commentsListRef}
-                data={commentsList}
+                data={displayReelComments}
                 keyExtractor={(c) => c.id}
                 style={{ flex: 1 }}
                 keyboardShouldPersistTaps="handled"
@@ -600,23 +854,61 @@ export default function ReelsScreen() {
                     <Text style={styles.emptyCommentsText}>No comments yet. Be the first!</Text>
                   </View>
                 }
-                renderItem={({ item }) => (
-                  <ReelCommentItem
-                    item={item}
-                    currentUserId={currentUser?.id}
-                    onLike={handleCommentLike}
-                    onReply={handleReply}
-                    onUserPress={(id, username) => {
-                      setShowComments(false);
-                      const target = id || username;
-                      if (target) router.push(`/user/${target}` as any);
-                    }}
-                  />
-                )}
+                renderItem={({ item }) => {
+                  // Reply toggle row
+                  if (item.__replyToggle) {
+                    const isExpanded = expandedReelReplies.has(item.parentId);
+                    return (
+                      <TouchableOpacity
+                        style={styles.replyToggleRow}
+                        onPress={() => toggleReelReplies(item.parentId)}
+                        activeOpacity={0.7}>
+                        <View style={styles.replyToggleLine} />
+                        <Text style={styles.replyToggleText}>
+                          {isExpanded ? 'Hide replies' : `View ${item.count} ${item.count === 1 ? 'reply' : 'replies'}`}
+                        </Text>
+                        <Ionicons
+                          name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                          size={13}
+                          color="#7C3AED"
+                        />
+                      </TouchableOpacity>
+                    );
+                  }
+                  return (
+                    <ReelCommentItem
+                      item={item}
+                      currentUserId={currentUser?.id}
+                      onLike={handleCommentLike}
+                      onReply={(username) => handleReelReplyTap(username, item.id)}
+                      isReply={!!(item.isReply || item.parentCommentId)}
+                      onUserPress={(id, username) => {
+                        setShowComments(false);
+                        const target = id || username;
+                        if (target) router.push(`/user/${target}` as any);
+                      }}
+                    />
+                  );
+                }}
               />
 
+              {/* Reply banner */}
+              {reelReplyTo && (
+                <View style={[styles.replyBannerRow, { backgroundColor: colors.cardMuted, borderTopColor: colors.border }]}>
+                  <Text style={[styles.replyBannerText, { color: colors.textSecondary }]}>
+                    Replying to{' '}
+                    <Text style={{ color: '#7C3AED', fontWeight: '700' }}>@{reelReplyTo.username}</Text>
+                  </Text>
+                  <TouchableOpacity
+                    onPress={() => { setReelReplyTo(null); setCommentText(''); }}
+                    hitSlop={8}>
+                    <Ionicons name="close" size={16} color={colors.textSecondary} />
+                  </TouchableOpacity>
+                </View>
+              )}
+
               {/* Input row */}
-              <View style={styles.commentInputRow}>
+              <View style={[styles.commentInputRow, { borderTopColor: colors.borderSubtle }]}>
                 <Image
                   source={{
                     uri: getOptimizedImageUrl(
@@ -633,9 +925,10 @@ export default function ReelsScreen() {
                   placeholder={{ blurhash: DEFAULT_BLURHASH }}
                 />
                 <TextInput
-                  style={styles.commentInput}
-                  placeholder="Add a comment..."
-                  placeholderTextColor="#94A3B8"
+                  ref={reelCommentInputRef}
+                  style={[styles.commentInput, { backgroundColor: colors.inputBg, color: colors.text }]}
+                  placeholder={reelReplyTo ? `Reply to @${reelReplyTo.username}...` : 'Add a comment...'}
+                  placeholderTextColor={colors.textMuted}
                   value={commentText}
                   onChangeText={setCommentText}
                   returnKeyType="send"
@@ -896,14 +1189,18 @@ const styles = StyleSheet.create({
   },
   commentLikeBtn: {
     alignItems: 'center',
-    justifyContent: 'flex-start',
-    paddingTop: 2,
-    gap: 2,
-    minWidth: 28,
+    justifyContent: 'center',
+    paddingLeft: 8,
+    paddingTop: 4,
+    gap: 3,
+    minWidth: 32,
+    alignSelf: 'flex-start',
+    marginTop: 2,
   },
   commentLikeCount: {
     fontSize: 11,
     color: '#94A3B8',
+    fontWeight: '600',
   },
   // Input row
   commentInputRow: {
@@ -951,5 +1248,76 @@ const styles = StyleSheet.create({
   emptyCommentsText: {
     color: '#94A3B8',
     fontSize: 15,
+  },
+  // Pause overlay
+  pauseOverlay: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'transparent',
+    zIndex: 5,
+  },
+  pauseIconCircle: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: 'rgba(0,0,0,0.35)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  pauseBars: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pauseBar: {
+    width: 5,
+    height: 28,
+    borderRadius: 3,
+    backgroundColor: '#FFFFFF',
+  },
+  // Reply toggle row
+  replyToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 52,
+    paddingVertical: 6,
+    gap: 6,
+  },
+  replyToggleLine: {
+    width: 24,
+    height: 1,
+    backgroundColor: '#CBD5E1',
+  },
+  replyToggleText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#7C3AED',
+  },
+  // Indented reply item
+  reelReplyItem: {
+    paddingLeft: 36,
+  },
+  // Inline like inside comment actions row
+  commentInlineLike: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  // Reply banner above input
+  replyBannerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  replyBannerText: {
+    fontSize: 13,
+    color: '#475569',
+    flex: 1,
   },
 });

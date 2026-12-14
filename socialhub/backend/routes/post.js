@@ -35,6 +35,8 @@ const formatPost = (post, currentUserId, extra = {}) => ({
       id: c.id,
       text: c.text,
       createdAt: c.createdAt,
+      parentCommentId: c.parentCommentId ?? null,
+      isReply: Boolean(c.parentCommentId),
       user: c.user
         ? {
             id: c.user.id,
@@ -86,15 +88,30 @@ router.get('/feed', auth, async (req, res) => {
       }
     }
 
+    // Get list of users this person follows + include own posts
+    const followingRows = await prisma.follows.findMany({
+      where: { followerId: currentUserId },
+      select: { followingId: true },
+    });
+    const followingIds = followingRows.map((f) => f.followingId);
+    // Include own posts + posts from followed users
+    const feedUserIds = [...new Set([currentUserId, ...followingIds])];
+
+    // If user follows nobody yet, fall back to global feed so app isn't empty
+    const feedFilter = followingIds.length > 0
+      ? { isReel: false, userId: { in: feedUserIds } }
+      : { isReel: false };
+
     const [posts, total] = await Promise.all([
       prisma.post.findMany({
-        where: { isReel: false },
+        where: feedFilter,
         include: {
           media: true,
           _count: { select: { likes: true, comments: true } },
           likes: { where: { userId: currentUserId }, select: { userId: true } },
           saves: { where: { userId: currentUserId }, select: { userId: true } },
           comments: {
+            where: { parentCommentId: null },
             take: 3,
             orderBy: { createdAt: 'desc' },
             include: { user: { select: { id: true, username: true, firstName: true, profilePicture: true } } },
@@ -105,7 +122,7 @@ router.get('/feed', auth, async (req, res) => {
         skip,
         take: limit,
       }),
-      prisma.post.count({ where: { isReel: false } })
+      prisma.post.count({ where: feedFilter })
     ]);
 
     const responsePayload = {
@@ -520,13 +537,86 @@ router.get('/user/:userId/reels', auth, async (req, res) => {
         media: true,
         likes: true,
         saves: true,
-        comments: { orderBy: { createdAt: 'asc' } },
+        comments: {
+          include: { user: { select: { id: true, username: true, firstName: true, profilePicture: true } } },
+          orderBy: { createdAt: 'asc' },
+        },
         user: { select: { id: true, username: true, firstName: true, lastName: true, profilePicture: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
     res.json({ success: true, posts: posts.map((p) => formatPost(p, req.user.id)) });
   } catch (error) {
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// @route   GET /api/posts/:postId
+// @desc    Get a single post by ID
+router.get('/:postId', auth, async (req, res) => {
+  try {
+    const { postId } = req.params;
+    const post = await prisma.post.findUnique({
+      where: { id: postId },
+      include: {
+        media: true,
+        _count: { select: { likes: true, comments: true } },
+        likes: { where: { userId: req.user.id }, select: { userId: true } },
+        saves: { where: { userId: req.user.id }, select: { userId: true } },
+        comments: {
+          where: { parentCommentId: null },
+          take: 3,
+          orderBy: { createdAt: 'desc' },
+          include: { user: { select: { id: true, username: true, firstName: true, profilePicture: true } } },
+        },
+        user: { select: { id: true, username: true, firstName: true, lastName: true, profilePicture: true } },
+      },
+    });
+    if (!post) return res.status(404).json({ message: 'Post not found' });
+    res.json({ success: true, post: formatPost(post, req.user.id) });
+  } catch (error) {
+    console.error('Get post error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
+// @route   PUT /api/posts/:postId
+// @desc    Update own post caption/content
+router.put('/:postId', auth, async (req, res) => {
+  try {
+    const { postId } = req.params;
+    const { content } = req.body;
+    const userId = req.user.id;
+
+    const post = await prisma.post.findUnique({ where: { id: postId }, select: { id: true, userId: true } });
+    if (!post) return res.status(404).json({ message: 'Post not found' });
+    if (post.userId !== userId) return res.status(403).json({ message: 'You can only edit your own posts' });
+
+    const updated = await prisma.post.update({
+      where: { id: postId },
+      data: { content: (content ?? '').trim() },
+      include: {
+        media: true,
+        _count: { select: { likes: true, comments: true } },
+        likes: { where: { userId }, select: { userId: true } },
+        saves: { where: { userId }, select: { userId: true } },
+        comments: {
+          where: { parentCommentId: null },
+          take: 3,
+          orderBy: { createdAt: 'desc' },
+          include: { user: { select: { id: true, username: true, firstName: true, profilePicture: true } } },
+        },
+        user: { select: { id: true, username: true, firstName: true, lastName: true, profilePicture: true } },
+      },
+    });
+
+    try {
+      redis.del(`feed:p1:${userId}`).catch(() => {});
+    } catch (_e) {}
+
+    res.json({ success: true, post: formatPost(updated, userId) });
+  } catch (error) {
+    console.error('Update post error:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 });
@@ -542,45 +632,50 @@ router.post('/:postId/like', auth, async (req, res) => {
     });
 
     if (existing) {
-      return res.status(400).json({ message: 'Post already liked' });
+      // Already liked — return current count so client can sync state
+      const likesCount = await prisma.like.count({ where: { postId } });
+      return res.json({ success: true, liked: true, likesCount, alreadyLiked: true });
     }
 
     await prisma.like.create({ data: { postId, userId } });
 
-    // Update likesReceived on post owner + create notification
-    const post = await prisma.post.findUnique({
-      where: { id: postId },
-      select: { userId: true, content: true },
-    });
-
-    if (post && post.userId !== userId) {
-      await prisma.user.update({
-        where: { id: post.userId },
-        data: { likesReceived: { increment: 1 } },
-      });
-
-      // Create LIKE notification
-      const notification = await prisma.notification.create({
-        data: {
-          recipientId: post.userId,
-          senderId: userId,
-          type: 'LIKE',
-          postId,
-        },
-        include: {
-          sender: {
-            select: { id: true, username: true, firstName: true, lastName: true, profilePicture: true },
-          },
-        },
-      });
-
-      // Real-time push to recipient
-      const io = req.app.get('io');
-      emitNotification(io, post.userId, notification);
-    }
-
     const likesCount = await prisma.like.count({ where: { postId } });
+    // Send the response immediately — don't let notification failure block the like
     res.json({ success: true, liked: true, likesCount });
+
+    // Fire-and-forget: update stats + notify (errors here don't affect the client)
+    try {
+      const post = await prisma.post.findUnique({
+        where: { id: postId },
+        select: { userId: true, content: true },
+      });
+
+      if (post && post.userId !== userId) {
+        await prisma.user.update({
+          where: { id: post.userId },
+          data: { likesReceived: { increment: 1 } },
+        });
+
+        const notification = await prisma.notification.create({
+          data: {
+            recipientId: post.userId,
+            senderId: userId,
+            type: 'LIKE',
+            postId,
+          },
+          include: {
+            sender: {
+              select: { id: true, username: true, firstName: true, lastName: true, profilePicture: true },
+            },
+          },
+        });
+
+        const io = req.app.get('io');
+        emitNotification(io, post.userId, notification);
+      }
+    } catch (notifyErr) {
+      console.error('Like notification error (non-fatal):', notifyErr.message);
+    }
   } catch (error) {
     console.error('Like post error:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
@@ -595,16 +690,21 @@ router.delete('/:postId/like', auth, async (req, res) => {
 
     await prisma.like.deleteMany({ where: { postId, userId } });
 
-    const post = await prisma.post.findUnique({ where: { id: postId }, select: { userId: true } });
-    if (post && post.userId !== userId) {
-      await prisma.user.update({
-        where: { id: post.userId },
-        data: { likesReceived: { decrement: 1 } },
-      });
-    }
-
     const likesCount = await prisma.like.count({ where: { postId } });
+    // Send response immediately — stats update is fire-and-forget
     res.json({ success: true, liked: false, likesCount });
+
+    try {
+      const post = await prisma.post.findUnique({ where: { id: postId }, select: { userId: true } });
+      if (post && post.userId !== userId) {
+        await prisma.user.update({
+          where: { id: post.userId },
+          data: { likesReceived: { decrement: 1 } },
+        });
+      }
+    } catch (statsErr) {
+      console.error('Unlike stats update error (non-fatal):', statsErr.message);
+    }
   } catch (error) {
     console.error('Unlike post error:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
@@ -644,7 +744,7 @@ router.post('/:postId/save', auth, async (req, res) => {
 router.post('/:postId/comments', auth, async (req, res) => {
   try {
     const { postId } = req.params;
-    const { text } = req.body;
+    const { text, parentCommentId } = req.body;
     const userId = req.user.id;
 
     if (!text || !text.trim()) {
@@ -659,8 +759,24 @@ router.post('/:postId/comments', auth, async (req, res) => {
       return res.status(404).json({ message: 'Post not found' });
     }
 
+    // Validate parentCommentId belongs to this post (prevent cross-post reply injection)
+    if (parentCommentId) {
+      const parent = await prisma.comment.findUnique({
+        where: { id: parentCommentId },
+        select: { id: true, postId: true },
+      });
+      if (!parent || parent.postId !== postId) {
+        return res.status(400).json({ message: 'Invalid parent comment' });
+      }
+    }
+
     const comment = await prisma.comment.create({
-      data: { text: text.trim(), postId, userId },
+      data: {
+        text: text.trim(),
+        postId,
+        userId,
+        ...(parentCommentId ? { parentCommentId } : {}),
+      },
       include: {
         user: { select: { id: true, username: true, firstName: true, lastName: true, profilePicture: true } },
       },
@@ -673,9 +789,16 @@ router.post('/:postId/comments', auth, async (req, res) => {
         id: comment.id,
         text: comment.text,
         createdAt: comment.createdAt,
+        parentCommentId: comment.parentCommentId ?? null,
+        isReply: Boolean(comment.parentCommentId),
         user: comment.user,
       },
     });
+
+    try {
+      redis.del(`feed:p1:${userId}`).catch(() => {});
+      if (post.userId !== userId) redis.del(`feed:p1:${post.userId}`).catch(() => {});
+    } catch (_e) {}
 
     // Asynchronously create COMMENT notification for post owner (non-blocking)
     if (post.userId !== userId) {
@@ -725,6 +848,8 @@ router.get('/:postId/comments', auth, async (req, res) => {
         id: c.id,
         text: c.text,
         createdAt: c.createdAt,
+        parentCommentId: c.parentCommentId ?? null,
+        isReply: Boolean(c.parentCommentId),
         user: c.user,
       })),
     });
@@ -747,7 +872,7 @@ router.post('/:postId/report', auth, async (req, res) => {
 
     // Prevent duplicate reports from same user
     const existing = await prisma.report.findFirst({
-      where: { reporterId: userId, postId },
+      where: { reporterId: userId, targetType: 'post', targetId: postId },
     });
     if (existing) {
       return res.json({ success: true, message: 'Already reported' });
@@ -756,10 +881,9 @@ router.post('/:postId/report', auth, async (req, res) => {
     await prisma.report.create({
       data: {
         reporterId: userId,
-        reportedUserId: post.userId,
-        postId,
+        targetType: 'post',
+        targetId: postId,
         reason,
-        type: 'POST',
       },
     });
 

@@ -385,19 +385,6 @@ export function getTriviaRank(score: number, total: number): { rank: TriviaRank;
 }
 
 // ----------------------------------------------------------
-// Wheel Segments
-// ----------------------------------------------------------
-export interface WheelSegment { label: string; coins: number; xp: number; color: string; emoji: string; }
-export const WHEEL_SEGMENTS: WheelSegment[] = [
-  { label: '50 Coins', coins: 50, xp: 150, color: '#3B82F6', emoji: '🎁' },
-  { label: '100 Coins', coins: 100, xp: 250, color: '#10B981', emoji: '⚡' },
-  { label: '250 Coins', coins: 250, xp: 500, color: '#F59E0B', emoji: '🌟' },
-  { label: '500 Coins', coins: 500, xp: 800, color: '#EF4444', emoji: '🔥' },
-  { label: '75 Coins', coins: 75, xp: 200, color: '#8B5CF6', emoji: '💎' },
-  { label: '150 Coins', coins: 150, xp: 350, color: '#EC4899', emoji: '🎯' },
-];
-
-// ----------------------------------------------------------
 // Daily Reward & Misc
 // ----------------------------------------------------------
 export const DAILY_REWARD = { coins: 150, xp: 500 };

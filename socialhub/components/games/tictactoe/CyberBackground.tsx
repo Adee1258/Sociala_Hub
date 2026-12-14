@@ -32,14 +32,14 @@ export const CyberBackground: React.FC = () => {
   }, []);
 
   return (
-    <View style={StyleSheet.absoluteFillObject} pointerEvents="box-none">
+    <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       {/* ── Base deep-space gradient ── */}
       <LinearGradient
         colors={['#03050F', '#060A1E', '#080C22', '#050714']}
         locations={[0, 0.3, 0.7, 1]}
         start={{ x: 0.1, y: 0 }}
         end={{ x: 0.9, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
 
       {/* ── Subtle dot-grid overlay for depth ── */}
@@ -91,7 +91,7 @@ export const CyberBackground: React.FC = () => {
         locations={[0, 0.25, 0.75, 1]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
     </View>
   );
@@ -99,7 +99,7 @@ export const CyberBackground: React.FC = () => {
 
 const styles = StyleSheet.create({
   gridOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     opacity: 0.03,
     backgroundColor: 'transparent',
     // A very subtle grid effect via repeated borders isn't possible in RN without SVG,
@@ -145,7 +145,7 @@ const styles = StyleSheet.create({
   },
 
   streakContainer: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     overflow: 'hidden',
   },
 

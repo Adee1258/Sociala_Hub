@@ -13,6 +13,30 @@ const { handleAccountLinking } = require('../services/socialAuthService');
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 const router = express.Router();
 
+// ── Phone number normalizer ──────────────────────────────────────────────
+// Converts any Pakistani phone format to canonical +92XXXXXXXXXX
+// Works for: 03001234567 / +923001234567 / 923001234567 / 3001234567
+const normalizePhone = (phone) => {
+  if (!phone) return phone;
+  const digits = phone.replace(/\D/g, ''); // strip all non-digits
+  if (!digits) return phone.trim();
+
+  // Already has country code 92
+  if (digits.startsWith('92') && digits.length >= 11) {
+    return '+' + digits;
+  }
+  // Starts with 0 (local format e.g. 03001234567)
+  if (digits.startsWith('0') && digits.length >= 10) {
+    return '+92' + digits.slice(1);
+  }
+  // Bare 10-digit number (e.g. 3001234567) — assume PK
+  if (digits.length === 10) {
+    return '+92' + digits;
+  }
+  // Unknown format — return as trimmed original
+  return phone.trim();
+};
+
 // Generate JWT Token
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET || 'fallbacksecret', {
@@ -67,10 +91,17 @@ router.post('/signup', upload.single('profilePicture'), async (req, res) => {
     }
 
     if (phoneNumber) {
-      const existingPhone = await prisma.user.findUnique({ where: { phoneNumber: phoneNumber.trim() } });
+      const normalizedPhone = normalizePhone(phoneNumber);
+      const existingPhone = await prisma.user.findFirst({
+        where: {
+          OR: [
+            { phoneNumber: normalizedPhone },
+            { phoneNumber: phoneNumber.trim() },
+          ]
+        }
+      });
       if (existingPhone) {
         // Phone already registered — only auto-login if username is ALSO the same
-        // (i.e. account recovery). If different username, reject with clear message.
         if (existingPhone.username === usernameLower) {
           const token = generateToken(existingPhone.id);
           const { password: _, ...userData } = existingPhone;
@@ -112,7 +143,7 @@ router.post('/signup', upload.single('profilePicture'), async (req, res) => {
         lastName: (lastName || '').trim(),
         username: usernameLower,
         email: email ? email.toLowerCase() : null,
-        phoneNumber: phoneNumber ? phoneNumber.trim() : null,
+        phoneNumber: phoneNumber ? normalizePhone(phoneNumber) : null,
         dobDay: day, dobMonth: month, dobYear: year, gender,
         password: hashedPassword,
         bio: bio || '',
@@ -240,27 +271,73 @@ router.post('/login', async (req, res) => {
     let { username, password } = req.body;
     if (!username || !password) return res.status(400).json({ message: 'Provide credentials' });
 
-    const usernameLower = username.toLowerCase();
+    const raw = username.trim();
+    const usernameLower = raw.toLowerCase();
+
+    // ── Build all phone variants so the user can type in any format ──────────
+    // e.g. user signs up with "+923001234567" but types "03001234567" at login
+    // We generate every reasonable variant and OR-query all of them.
+    const phoneVariants = new Set();
+    const digitsOnly = raw.replace(/\D/g, ''); // strip all non-digits
+
+    if (digitsOnly.length >= 9) {
+      // Original as typed (trimmed)
+      phoneVariants.add(raw);
+
+      // With +92 prefix (Pakistan)
+      if (digitsOnly.startsWith('92')) {
+        phoneVariants.add('+' + digitsOnly);           // +923001234567
+        phoneVariants.add('0' + digitsOnly.slice(2));  // 03001234567
+      } else if (digitsOnly.startsWith('0')) {
+        phoneVariants.add('+92' + digitsOnly.slice(1)); // +923001234567
+        phoneVariants.add(digitsOnly);                   // 03001234567
+        phoneVariants.add('92' + digitsOnly.slice(1));   // 923001234567
+      } else {
+        // Could be just the number without country code e.g. 3001234567
+        phoneVariants.add('+92' + digitsOnly);  // +923001234567
+        phoneVariants.add('0' + digitsOnly);     // 03001234567
+        phoneVariants.add('92' + digitsOnly);    // 923001234567
+        phoneVariants.add(digitsOnly);
+      }
+
+      // Always include with and without spaces/dashes normalized
+      phoneVariants.add(digitsOnly);
+    }
+
+    const phoneOrConditions = [...phoneVariants].map(p => ({ phoneNumber: p }));
+
     const user = await prisma.user.findFirst({
       where: {
         OR: [
           { username: usernameLower },
           { email: usernameLower },
-          { phoneNumber: username.trim() }
+          ...phoneOrConditions,
         ]
       }
     });
 
-    if (!user) return res.status(401).json({ message: 'No account found with these credentials' });
-    
+    if (!user) {
+      console.log(`[Login] No user found for identifier: ${raw}`);
+      return res.status(401).json({ message: 'No account found. Please check your username, email, or phone number.' });
+    }
+
     const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) return res.status(401).json({ message: 'Incorrect password' });
+    if (!isMatch) {
+      console.log(`[Login] Wrong password for user: ${user.username}`);
+      return res.status(401).json({ message: 'Incorrect password. Please try again.' });
+    }
 
     const token = generateToken(user.id);
+
+    // Update last seen on login
+    prisma.user.update({ where: { id: user.id }, data: { isOnline: true, lastSeen: new Date() } }).catch(() => {});
+
     const { password: _, ...userData } = user;
+    console.log(`[Login] Success for user: ${user.username}`);
     return res.json({ success: true, token, user: userData });
   } catch (error) {
-    res.status(500).json({ message: 'Server error' });
+    console.error('[Login] Server error:', error.message);
+    res.status(500).json({ message: 'Server error. Please try again.' });
   }
 });
 

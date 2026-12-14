@@ -1,3 +1,1 @@
-declare module 'react-hook-form';
-declare module '@hookform/resolvers/zod';
-declare module 'libphonenumber-js/mobile';
+// TypeScript declarations (libraries include their own built-in types)

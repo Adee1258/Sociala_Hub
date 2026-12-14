@@ -37,6 +37,7 @@ export interface VexoraResponse extends AIResponse {
   intent: string;
   pendingEdit?: { field: string; value: string };
   themeId?: string;
+  selectedOption?: 'a' | 'b' | 'c';
   bioOptions?: BioOptions;
   audit?: ProfileAuditResult;
   hashtags?: HashtagResult;

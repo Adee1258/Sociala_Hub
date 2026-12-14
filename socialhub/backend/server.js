@@ -24,6 +24,16 @@ const securityRoutes = require('./routes/security');
 const notifSettingsRoutes = require('./routes/notif-settings');
 
 const prisma = require('./config/db');
+
+// Suppress noisy Prisma idle-connection-closed logs (normal with serverless DBs like Neon/Supabase)
+const originalStderr = process.stderr.write.bind(process.stderr);
+process.stderr.write = (chunk, ...args) => {
+  const str = typeof chunk === 'string' ? chunk : chunk.toString();
+  if (str.includes('Error in PostgreSQL connection') && str.includes('kind: Closed')) {
+    return true; // swallow it silently
+  }
+  return originalStderr(chunk, ...args);
+};
 // Create Express app
 const app = express();
 const server = http.createServer(app);

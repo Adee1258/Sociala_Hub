@@ -1,12 +1,20 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  StyleSheet, View, Text, ScrollView, SafeAreaView,
-  Alert, RefreshControl, StatusBar, Animated, TouchableOpacity, Dimensions,
+  StyleSheet,
+  View,
+  Text,
+  ScrollView,
+  SafeAreaView,
+  Alert,
+  RefreshControl,
+  StatusBar,
+  TouchableOpacity,
+  Platform,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useAuth } from '@/context/AuthContext';
+import { useAppTheme } from '@/context/ThemeContext';
 import apiService from '@/services/api';
 
 import GameCard from '@/components/games/GameCard';
@@ -22,31 +30,19 @@ import TapSpeed from '@/components/games/TapSpeed';
 import SimonSays from '@/components/games/SimonSays';
 import { GAME_REWARDS } from '@/components/games/constants';
 
-const { width: SW } = Dimensions.get('window');
+const HEADER_TOP_PADDING = Platform.OS === 'android' ? 32 : 8;
 
-// Game accent colors matching each game's neon theme
 const GAME_ACCENTS: Record<string, string> = {
   memoryMatch: '#7C3AED',
-  ticTacToe: '#00E5FF',
+  ticTacToe: '#0891B2',
   trivia: '#3B82F6',
   tapSpeed: '#F59E0B',
   simonSays: '#10B981',
 };
 
-// Live player counts (simulated for realism)
-const LIVE_COUNTS: Record<string, number> = {
-  memoryMatch: 847,
-  ticTacToe: 1204,
-  trivia: 632,
-  tapSpeed: 981,
-  simonSays: 445,
-};
-
-// Dark games that need the modal to hide its white header
-const DARK_MODE_GAMES = ['ticTacToe', 'trivia', 'tapSpeed', 'simonSays'];
-
 export default function GamesScreen() {
   const { user, updateUser } = useAuth();
+  const { colors, isDark } = useAppTheme();
 
   const [stats, setStats] = useState({
     coins: user?.coins || 0,
@@ -58,34 +54,25 @@ export default function GamesScreen() {
 
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [claiming, setClaiming] = useState(false);
   const [activeGame, setActiveGame] = useState<string | null>(null);
   const [activePeriod, setActivePeriod] = useState('alltime');
   const [restartKey, setRestartKey] = useState(0);
 
-  // Header ambient glow animation
-  const glowAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(glowAnim, { toValue: 1, duration: 3000, useNativeDriver: false }),
-        Animated.timing(glowAnim, { toValue: 0, duration: 3000, useNativeDriver: false }),
-      ])
-    ).start();
-  }, []);
-
-  const headerGlow = glowAnim.interpolate({ inputRange: [0, 1], outputRange: ['rgba(124,58,237,0.15)', 'rgba(124,58,237,0.35)'] });
-
-  const loadData = useCallback(async (period = 'alltime') => {
+  const loadData = useCallback(async (period = 'alltime', isPullRefresh = false) => {
     try {
-      setLoading(true);
+      if (isPullRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
       const [dailyRes, leadRes] = await Promise.all([
         apiService.getDailyStatus(),
         apiService.getLeaderboard(period),
       ]);
       if (dailyRes.success) {
-        setStats(prev => ({
+        setStats((prev) => ({
           ...prev,
           coins: dailyRes.coins,
           xp: dailyRes.xp,
@@ -99,10 +86,13 @@ export default function GamesScreen() {
       console.error('Games data load error:', err);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
-  useEffect(() => { loadData(activePeriod); }, [loadData, activePeriod]);
+  useEffect(() => {
+    loadData(activePeriod, false);
+  }, [loadData, activePeriod]);
 
   const handleClaimDaily = async () => {
     if (stats.todayRewardClaimed) return;
@@ -111,7 +101,7 @@ export default function GamesScreen() {
     try {
       const res = await apiService.claimDailyReward();
       if (res.success) {
-        setStats(prev => ({
+        setStats((prev) => ({
           ...prev,
           coins: res.user.coins,
           xp: res.user.xp,
@@ -134,23 +124,31 @@ export default function GamesScreen() {
       const res = await apiService.playGameReward(gameName, coins, xp, score);
       if (res.success) {
         if (res.rewardLimitReached) Alert.alert('Daily Limit Reached', res.message);
-        setStats(prev => ({ ...prev, coins: res.user.coins, xp: res.user.xp, level: res.user.level }));
+        setStats((prev) => ({ ...prev, coins: res.user.coins, xp: res.user.xp, level: res.user.level }));
         updateUser(res.user);
       }
-    } catch (_e) { console.error('Reward error:', _e); }
+    } catch (_e) {
+      console.error('Reward error:', _e);
+    }
   };
 
   const closeGame = () => setActiveGame(null);
-  const handleRestart = () => setRestartKey(k => k + 1);
+  const handleRestart = () => setRestartKey((k) => k + 1);
 
   const getGameComponent = () => {
     switch (activeGame) {
-      case 'memoryMatch': return <MemoryMatch key={restartKey} onReward={handleGameReward} />;
-      case 'ticTacToe': return <TicTacToe key={restartKey} onReward={handleGameReward} onClose={closeGame} />;
-      case 'trivia': return <TriviaQuiz key={restartKey} onReward={handleGameReward} />;
-      case 'tapSpeed': return <TapSpeed key={restartKey} onReward={handleGameReward} />;
-      case 'simonSays': return <SimonSays key={restartKey} onReward={handleGameReward} />;
-      default: return null;
+      case 'memoryMatch':
+        return <MemoryMatch key={restartKey} onReward={handleGameReward} />;
+      case 'ticTacToe':
+        return <TicTacToe key={restartKey} onReward={handleGameReward} onClose={closeGame} />;
+      case 'trivia':
+        return <TriviaQuiz key={restartKey} onReward={handleGameReward} />;
+      case 'tapSpeed':
+        return <TapSpeed key={restartKey} onReward={handleGameReward} />;
+      case 'simonSays':
+        return <SimonSays key={restartKey} onReward={handleGameReward} />;
+      default:
+        return null;
     }
   };
 
@@ -160,25 +158,16 @@ export default function GamesScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor="#060A1E" />
-
-      {/* Full-screen dark background */}
-      <LinearGradient
-        colors={['#060A1E', '#080C22', '#060A1E']}
-        style={StyleSheet.absoluteFillObject}
-      />
-
-      {/* Ambient top glow */}
-      <Animated.View style={[styles.ambientGlow, { backgroundColor: headerGlow }]} pointerEvents="none" />
+    <View style={[styles.root, { backgroundColor: colors.bgSecondary }]}>
+      <StatusBar barStyle={colors.statusBarStyle} backgroundColor={colors.bgSecondary} />
 
       <SafeAreaView style={styles.safe}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           refreshControl={
             <RefreshControl
-              refreshing={loading}
-              onRefresh={() => loadData(activePeriod)}
+              refreshing={refreshing}
+              onRefresh={() => loadData(activePeriod, true)}
               tintColor="#7C3AED"
               colors={['#7C3AED']}
             />
@@ -187,17 +176,22 @@ export default function GamesScreen() {
         >
           {/* ── Header ── */}
           <View style={styles.headerRow}>
-            <View>
-              <Text style={styles.title}>🎮 Mini Games</Text>
-              <Text style={styles.subtitle}>Play • Earn Coins • Climb the Board</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.title, { color: colors.text }]}>🎮 Mini Games</Text>
+              <Text style={[styles.subtitle, { color: colors.textMuted }]}>
+                Play • Earn Coins • Climb the Board
+              </Text>
             </View>
-            <View style={styles.headerRight}>
-              <View style={styles.onlineBadge}>
-                <View style={styles.onlineDot} />
-                <Text style={styles.onlineText}>
-                  {Object.values(LIVE_COUNTS).reduce((a, b) => a + b, 0).toLocaleString()} online
-                </Text>
-              </View>
+            <View
+              style={[
+                styles.gamesBadge,
+                {
+                  backgroundColor: isDark ? 'rgba(124,58,237,0.18)' : '#EDE9FE',
+                  borderColor: isDark ? 'rgba(124,58,237,0.35)' : '#DDD6FE',
+                },
+              ]}
+            >
+              <Text style={styles.gamesBadgeText}>5 Games</Text>
             </View>
           </View>
 
@@ -220,26 +214,29 @@ export default function GamesScreen() {
           <TouchableOpacity
             activeOpacity={0.88}
             onPress={() => openGame('ticTacToe')}
-            style={styles.featuredCard}
+            style={[
+              styles.featuredCard,
+              {
+                backgroundColor: isDark ? '#0B162C' : '#0F172A',
+                borderColor: isDark ? 'rgba(0,229,255,0.35)' : '#1E293B',
+              },
+            ]}
           >
             <LinearGradient
-              colors={['#0A1428', '#060A1E']}
+              colors={isDark ? ['#0F203D', '#091124'] : ['#0F172A', '#1E293B']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
-              style={StyleSheet.absoluteFillObject}
+              style={StyleSheet.absoluteFill}
             />
-            {/* Neon border glow */}
-            <View style={styles.featuredBorder} />
             <View style={styles.featuredContent}>
-              <View>
+              <View style={styles.featuredTextCol}>
                 <Text style={styles.featuredBadge}>🔥 FEATURED</Text>
                 <Text style={styles.featuredTitle}>Tic Tac Toe Pro</Text>
                 <Text style={styles.featuredDesc}>Neon PvP · AI opponents from Pakistan</Text>
                 <View style={styles.featuredMeta}>
                   <Text style={styles.featuredReward}>🪙 Up to +350 Coins</Text>
-                  <View style={styles.featuredLive}>
-                    <View style={styles.liveDotGreen} />
-                    <Text style={styles.featuredLiveText}>1,204 playing</Text>
+                  <View style={styles.featuredPlayPill}>
+                    <Text style={styles.featuredPlayText}>Play Now ▶</Text>
                   </View>
                 </View>
               </View>
@@ -249,22 +246,23 @@ export default function GamesScreen() {
             </View>
           </TouchableOpacity>
 
-          {/* ── Game Cards ── */}
-          <Text style={styles.sectionTitle}>All Games</Text>
+          {/* ── Game Cards (excluding featured Tic Tac Toe to avoid duplicate) ── */}
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>All Games</Text>
           <View style={styles.gamesGrid}>
-            {Object.entries(GAME_REWARDS).map(([key, config]) => (
-              <GameCard
-                key={key}
-                icon={config.icon}
-                iconBg={config.iconBg}
-                title={config.name}
-                description={config.description}
-                maxReward={String(config.maxCoins)}
-                accentColor={GAME_ACCENTS[key]}
-                playersOnline={LIVE_COUNTS[key]}
-                onPress={() => openGame(key)}
-              />
-            ))}
+            {Object.entries(GAME_REWARDS)
+              .filter(([key]) => key !== 'ticTacToe')
+              .map(([key, config]) => (
+                <GameCard
+                  key={key}
+                  icon={config.icon}
+                  iconBg={config.iconBg}
+                  title={config.name}
+                  description={config.description}
+                  maxReward={String(config.maxCoins)}
+                  accentColor={GAME_ACCENTS[key]}
+                  onPress={() => openGame(key)}
+                />
+              ))}
           </View>
 
           {/* ── Leaderboard ── */}
@@ -277,10 +275,7 @@ export default function GamesScreen() {
       </SafeAreaView>
 
       {/* ── Game Modal ── */}
-      <GameModal
-        visible={activeGame !== null}
-        onClose={closeGame}
-      >
+      <GameModal visible={activeGame !== null} onClose={closeGame}>
         <GameShell
           title={activeGame ? GAME_REWARDS[activeGame as keyof typeof GAME_REWARDS]?.name ?? '' : ''}
           accentColor={activeGame ? GAME_ACCENTS[activeGame] : '#7C3AED'}
@@ -295,70 +290,82 @@ export default function GamesScreen() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#060A1E' },
+  root: { flex: 1 },
   safe: { flex: 1 },
-  ambientGlow: {
-    position: 'absolute', top: -60, left: -60,
-    width: SW + 120, height: 280, borderRadius: 140,
-  },
-
   scrollContent: { padding: 16, paddingBottom: 40 },
 
   headerRow: {
-    flexDirection: 'row', alignItems: 'flex-start',
-    justifyContent: 'space-between', marginBottom: 20, paddingTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 18,
+    paddingTop: HEADER_TOP_PADDING,
   },
-  title: { fontSize: 26, fontWeight: '900', color: '#FFFFFF' },
-  subtitle: { fontSize: 12, color: '#475569', marginTop: 2, fontWeight: '600' },
-  headerRight: { alignItems: 'flex-end', paddingTop: 4 },
-  onlineBadge: {
-    flexDirection: 'row', alignItems: 'center', gap: 5,
-    backgroundColor: 'rgba(16,185,129,0.12)', borderRadius: 14,
-    paddingHorizontal: 10, paddingVertical: 5,
-    borderWidth: 1, borderColor: 'rgba(16,185,129,0.3)',
-  },
-  onlineDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#10B981' },
-  onlineText: { color: '#10B981', fontSize: 11, fontWeight: '800' },
-
-  // Featured card
-  featuredCard: {
-    borderRadius: 24, overflow: 'hidden', marginBottom: 24,
-    borderWidth: 1.5, borderColor: 'rgba(0,229,255,0.3)',
-    shadowColor: '#00E5FF', shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.5, shadowRadius: 20, elevation: 12,
-    minHeight: 120,
-  },
-  featuredBorder: {
-    ...StyleSheet.absoluteFillObject,
-    borderRadius: 24,
+  title: { fontSize: 26, fontWeight: '900' },
+  subtitle: { fontSize: 12, marginTop: 2, fontWeight: '600' },
+  gamesBadge: {
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderWidth: 1,
-    borderColor: 'rgba(0,229,255,0.15)',
+  },
+  gamesBadgeText: { color: '#7C3AED', fontSize: 12, fontWeight: '800' },
+
+  // Featured card — solid container background prevents Android elevation/transparency box artifacts
+  featuredCard: {
+    borderRadius: 22,
+    overflow: 'hidden',
+    marginBottom: 22,
+    borderWidth: 1.5,
+    minHeight: 120,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
   },
   featuredContent: {
-    flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'space-between', padding: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 20,
+  },
+  featuredTextCol: {
+    flex: 1,
+    marginRight: 14,
   },
   featuredBadge: {
-    fontSize: 10, fontWeight: '900', color: '#F59E0B',
-    letterSpacing: 1.2, marginBottom: 6,
+    fontSize: 10,
+    fontWeight: '900',
+    color: '#F59E0B',
+    letterSpacing: 1.2,
+    marginBottom: 6,
   },
   featuredTitle: { fontSize: 20, fontWeight: '900', color: '#FFFFFF', marginBottom: 4 },
-  featuredDesc: { fontSize: 12, color: '#64748B', fontWeight: '500', marginBottom: 10 },
-  featuredMeta: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  featuredReward: { fontSize: 12, fontWeight: '800', color: '#00E5FF' },
-  featuredLive: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  liveDotGreen: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#10B981' },
-  featuredLiveText: { fontSize: 11, color: '#10B981', fontWeight: '700' },
-  featuredIconWrap: {
-    width: 72, height: 72, borderRadius: 22,
-    backgroundColor: 'rgba(0,229,255,0.1)',
-    borderWidth: 2, borderColor: 'rgba(0,229,255,0.3)',
-    alignItems: 'center', justifyContent: 'center',
-    shadowColor: '#00E5FF', shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.6, shadowRadius: 12, elevation: 8,
+  featuredDesc: { fontSize: 12, color: '#94A3B8', fontWeight: '500', marginBottom: 12 },
+  featuredMeta: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  featuredReward: { fontSize: 12, fontWeight: '800', color: '#22D3EE' },
+  featuredPlayPill: {
+    backgroundColor: 'rgba(34,211,238,0.16)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: 'rgba(34,211,238,0.35)',
   },
-  featuredIcon: { fontSize: 36 },
+  featuredPlayText: { fontSize: 11, color: '#22D3EE', fontWeight: '800' },
+  featuredIconWrap: {
+    width: 68,
+    height: 68,
+    borderRadius: 20,
+    backgroundColor: 'rgba(34,211,238,0.12)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(34,211,238,0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  featuredIcon: { fontSize: 34 },
 
-  sectionTitle: { fontSize: 16, fontWeight: '900', color: '#FFFFFF', marginBottom: 12 },
+  sectionTitle: { fontSize: 16, fontWeight: '900', marginBottom: 12 },
   gamesGrid: { gap: 10, marginBottom: 24 },
 });

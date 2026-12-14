@@ -21,6 +21,7 @@ import { Ionicons, MaterialCommunityIcons, Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import apiService from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
+import { useAppTheme } from '@/context/ThemeContext';
 import { PostCard } from '@/components/PostCard';
 import { FollowListModal } from '@/components/FollowListModal';
 import { getOptimizedImageUrl, DEFAULT_BLURHASH } from '@/utils/cdn';
@@ -38,6 +39,7 @@ export default function UserProfileScreen() {
   }>();
   const router = useRouter();
   const { user: currentUser } = useAuth();
+  const { colors } = useAppTheme();
 
   // Instant pre-hydration: if basic user info was passed via router, render it immediately at 0ms!
   const [profileUser, setProfileUser] = useState<any>(() => {
@@ -213,28 +215,28 @@ export default function UserProfileScreen() {
   );
 
   return (
-    <View style={styles.container}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+    <View style={[styles.container, { backgroundColor: colors.bg }]}>
+      <StatusBar barStyle={colors.statusBarStyle} backgroundColor={colors.bg} />
       <Stack.Screen options={{ headerShown: false }} />
 
       {/* Header bar */}
-      <View style={[styles.topBar, { paddingTop: topInset + (Platform.OS === 'ios' ? 4 : 8) }]}>
+      <View style={[styles.topBar, { paddingTop: topInset + (Platform.OS === 'ios' ? 4 : 8), backgroundColor: colors.bg, borderBottomColor: colors.borderSubtle }]}>
         <TouchableOpacity
           onPress={() => router.back()}
-          style={styles.iconCircle}
+          style={[styles.iconCircle, { backgroundColor: colors.iconBg }]}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <Ionicons name="arrow-back" size={20} color="#0F172A" />
+          <Ionicons name="arrow-back" size={20} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.topBarTitle} numberOfLines={1}>
+        <Text style={[styles.topBarTitle, { color: colors.text }]} numberOfLines={1}>
           @{profileUser.username}
         </Text>
         <TouchableOpacity
           onPress={handleShareProfile}
-          style={styles.iconCircle}
+          style={[styles.iconCircle, { backgroundColor: colors.iconBg }]}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <Feather name="share" size={18} color="#0F172A" />
+          <Feather name="share" size={18} color={colors.text} />
         </TouchableOpacity>
       </View>
 

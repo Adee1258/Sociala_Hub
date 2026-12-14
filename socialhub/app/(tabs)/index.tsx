@@ -8,10 +8,12 @@ import { FeedList } from '@/components/FeedList';
 import { CreatePostModal } from '@/components/CreatePostModal';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useAuth } from '@/context/AuthContext';
+import { useAppTheme } from '@/context/ThemeContext';
 
 export default function FeedScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const { colors } = useAppTheme();
   const [showCreatePost, setShowCreatePost] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [latestPost, setLatestPost] = useState<any>(null);
@@ -32,6 +34,8 @@ export default function FeedScreen() {
   const handlePostCreated = useCallback((newPost?: any) => {
     if (newPost) {
       setLatestPost(newPost);
+      // Clear after one tick so FeedList receives it once then it's gone
+      setTimeout(() => setLatestPost(null), 100);
     }
     setRefreshKey((k) => k + 1);
   }, []);
@@ -42,7 +46,11 @@ export default function FeedScreen() {
       <StoriesSection />
 
       {/* Create Post Row */}
-      <View style={styles.createRow}>
+      <View
+        style={[
+          styles.createRow,
+          { backgroundColor: colors.bg, borderBottomColor: colors.border },
+        ]}>
         {/* Profile avatar */}
         <Pressable
           style={styles.profileIconContainer}
@@ -55,16 +63,16 @@ export default function FeedScreen() {
         {/* Text input (tappable, opens modal) */}
         <Pressable style={styles.inputContainer} onPress={openCreatePost}>
           <TextInput
-            style={styles.input}
+            style={[styles.input, { backgroundColor: colors.inputBg, color: colors.text }]}
             placeholder="What's on your mind?"
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={colors.textMuted}
             editable={false}
             pointerEvents="none"
           />
         </Pressable>
 
         {/* Upload button */}
-        <Pressable style={styles.uploadButton} onPress={openCreatePost}>
+        <Pressable style={[styles.uploadButton, { backgroundColor: colors.accentSoft }]} onPress={openCreatePost}>
           <IconSymbol size={28} name="plus.circle.fill" color="#7C3AED" />
         </Pressable>
       </View>
@@ -72,7 +80,7 @@ export default function FeedScreen() {
   );
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.bg }]}>
       <FeedList
         headerComponent={header}
         refreshKey={refreshKey}

@@ -5,36 +5,46 @@ import { Text } from 'react-native-paper';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
+import { useAppTheme } from '@/context/ThemeContext';
 
 function FeedHeader() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const topInset = Math.max(insets.top, Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 0);
   const { notificationCount, setNotificationCount } = useAuth();
+  const { colors } = useAppTheme();
   const { width } = useWindowDimensions();
   const isSmallScreen = width < 375;
 
   return (
-    <View style={[styles.appHeader, { paddingTop: topInset + (Platform.OS === 'ios' ? 4 : 8) }]}>
+    <View
+      style={[
+        styles.appHeader,
+        {
+          paddingTop: topInset + (Platform.OS === 'ios' ? 4 : 8),
+          backgroundColor: colors.bg,
+          borderBottomColor: colors.borderSubtle,
+        },
+      ]}>
       <Text style={[styles.appName, isSmallScreen && styles.appNameSmall]}>SocialHub</Text>
       <View style={styles.headerActions}>
         <Pressable
-          style={styles.iconButton}
+          style={[styles.iconButton, { backgroundColor: colors.iconBg }]}
           onPress={() => router.push('/(tabs)/search')}
           hitSlop={8}>
-          <IconSymbol size={20} name="magnifyingglass" color="#0F172A" />
+          <IconSymbol size={20} name="magnifyingglass" color={colors.text} />
         </Pressable>
 
         <Pressable
-          style={styles.iconButton}
+          style={[styles.iconButton, { backgroundColor: colors.iconBg }]}
           onPress={() => {
             setNotificationCount(0);
             router.push('/(tabs)/notifications');
           }}
           hitSlop={8}>
-          <IconSymbol size={20} name="bell.fill" color="#0F172A" />
+          <IconSymbol size={20} name="bell.fill" color={colors.text} />
           {notificationCount > 0 && (
-            <View style={styles.badge}>
+            <View style={[styles.badge, { borderColor: colors.bg }]}>
               <Text style={styles.badgeText}>
                 {notificationCount > 99 ? '99+' : notificationCount}
               </Text>
@@ -43,10 +53,10 @@ function FeedHeader() {
         </Pressable>
 
         <Pressable
-          style={styles.iconButton}
+          style={[styles.iconButton, { backgroundColor: colors.iconBg }]}
           onPress={() => router.push('/(tabs)/menu')}
           hitSlop={8}>
-          <IconSymbol size={20} name="line.3.horizontal" color="#0F172A" />
+          <IconSymbol size={20} name="line.3.horizontal" color={colors.text} />
         </Pressable>
       </View>
     </View>
@@ -55,16 +65,17 @@ function FeedHeader() {
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
+  const { colors } = useAppTheme();
 
   return (
     <Tabs
       screenOptions={{
         tabBarActiveTintColor: '#7C3AED',
-        tabBarInactiveTintColor: '#94A3B8',
+        tabBarInactiveTintColor: colors.textMuted,
         tabBarStyle: {
-          backgroundColor: '#FFFFFF',
+          backgroundColor: colors.tabBarBg,
           borderTopWidth: 1,
-          borderTopColor: '#F1F5F9',
+          borderTopColor: colors.tabBarBorder,
           height: Platform.OS === 'ios' ? 84 : 62 + (insets.bottom > 0 ? insets.bottom / 2 : 0),
           paddingBottom: Platform.OS === 'ios' ? 24 : 8,
           paddingTop: 8,

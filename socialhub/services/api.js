@@ -826,6 +826,15 @@ const apiService = {
     return handleResponse(response);
   },
 
+  deleteConversation: async (conversationId) => {
+    const token = await apiService.getToken();
+    const response = await fetch(`${API_BASE_URL}/chat/conversations/${conversationId}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': `Bearer ${token}` },
+    });
+    return handleResponse(response);
+  },
+
   getMessages: async (conversationId) => {
     const token = await apiService.getToken();
     const response = await fetch(`${API_BASE_URL}/chat/messages/${conversationId}`, {
@@ -1112,16 +1121,23 @@ const apiService = {
     return handleResponse(response);
   },
 
-  // Add a comment to a post
-  addComment: async (postId, text) => {
+  /**
+   * Add a comment to a post (pass parentCommentId to create a reply)
+   * @param {string} postId
+   * @param {string} text
+   * @param {string | null} [parentCommentId]
+   */
+  addComment: async (postId, text, parentCommentId = null) => {
     const token = await apiService.getToken();
+    const body = { text };
+    if (parentCommentId) body.parentCommentId = parentCommentId;
     const response = await fetch(`${API_BASE_URL}/posts/${postId}/comments`, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(body),
     });
     return handleResponse(response);
   },
@@ -1411,6 +1427,85 @@ const apiService = {
       headers: {
         'Authorization': `Bearer ${token}`,
       },
+    });
+    return handleResponse(response);
+  },
+
+  // Get single post by ID
+  getPostById: async (postId) => {
+    const token = await apiService.getToken();
+    const response = await fetch(`${API_BASE_URL}/posts/${postId}`, {
+      headers: { 'Authorization': `Bearer ${token}` },
+    });
+    return handleResponse(response);
+  },
+
+  // Update own post content
+  updatePost: async (postId, content) => {
+    const token = await apiService.getToken();
+    const response = await fetch(`${API_BASE_URL}/posts/${postId}`, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ content }),
+    });
+    return handleResponse(response);
+  },
+
+  // Block a user
+  blockUser: async (userId) => {
+    const token = await apiService.getToken();
+    const response = await fetch(`${API_BASE_URL}/privacy/block/${userId}`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${token}` },
+    });
+    return handleResponse(response);
+  },
+
+  // Get app settings
+  getSettings: async () => {
+    const token = await apiService.getToken();
+    const response = await fetch(`${API_BASE_URL}/settings`, {
+      headers: { 'Authorization': `Bearer ${token}` },
+    });
+    return handleResponse(response);
+  },
+
+  // Update app settings
+  updateSettings: async (settings) => {
+    const token = await apiService.getToken();
+    const response = await fetch(`${API_BASE_URL}/settings`, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(settings),
+    });
+    return handleResponse(response);
+  },
+
+  // Get notification preferences
+  getNotificationSettings: async () => {
+    const token = await apiService.getToken();
+    const response = await fetch(`${API_BASE_URL}/notif-settings`, {
+      headers: { 'Authorization': `Bearer ${token}` },
+    });
+    return handleResponse(response);
+  },
+
+  // Update notification preferences
+  updateNotificationSettings: async (prefs) => {
+    const token = await apiService.getToken();
+    const response = await fetch(`${API_BASE_URL}/notif-settings`, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(prefs),
     });
     return handleResponse(response);
   },

@@ -9,6 +9,7 @@ import {
 import { useRouter } from 'expo-router';
 import { Image } from 'expo-image';
 import Animated, { FadeInDown } from 'react-native-reanimated';
+import { useAppTheme } from '@/context/ThemeContext';
 
 interface LeaderboardUser {
   id: string;
@@ -18,6 +19,7 @@ interface LeaderboardUser {
   lastName: string;
   profilePicture?: string;
   coins: number;
+  periodCoins?: number;
   level: number;
   xp?: number;
   streakCount?: number;
@@ -41,6 +43,7 @@ export default function LeaderboardSection({
   onRefresh,
 }: LeaderboardSectionProps) {
   const router = useRouter();
+  const { colors, isDark } = useAppTheme();
   const [activePeriod, setActivePeriod] = useState('alltime');
 
   const handlePeriodChange = (period: string) => {
@@ -62,44 +65,53 @@ export default function LeaderboardSection({
   };
 
   return (
-    <View style={styles.container}>
-      {/* Section Header */}
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: colors.card,
+          borderColor: colors.border,
+        },
+      ]}
+    >
       <View style={styles.headerRow}>
-        <Text style={styles.sectionTitle}>🏆 Leaderboard</Text>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>🏆 Leaderboard</Text>
       </View>
 
-      {/* Period Filter Tabs */}
-      <View style={styles.periodTabs}>
+      <View style={[styles.periodTabs, { backgroundColor: colors.cardMuted }]}>
         {PERIODS.map((p) => (
           <TouchableOpacity
             key={p.key}
             style={[
               styles.periodTab,
-              activePeriod === p.key && styles.periodTabActive,
+              activePeriod === p.key && [
+                styles.periodTabActive,
+                { backgroundColor: isDark ? '#1E293B' : '#FFFFFF' },
+              ],
             ]}
-            onPress={() => handlePeriodChange(p.key)}>
+            onPress={() => handlePeriodChange(p.key)}
+          >
             <Text
               style={[
                 styles.periodTabText,
+                { color: colors.textMuted },
                 activePeriod === p.key && styles.periodTabTextActive,
-              ]}>
+              ]}
+            >
               {p.label}
             </Text>
           </TouchableOpacity>
         ))}
       </View>
 
-      {/* Leaderboard List */}
       {loading ? (
-        <ActivityIndicator
-          size="small"
-          color="#7C3AED"
-          style={{ marginVertical: 24 }}
-        />
+        <ActivityIndicator size="small" color="#7C3AED" style={{ marginVertical: 24 }} />
       ) : leaderboard.length === 0 ? (
         <View style={styles.emptyState}>
           <Text style={styles.emptyEmoji}>🎮</Text>
-          <Text style={styles.emptyText}>No players yet for this period</Text>
+          <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+            No players yet for this period
+          </Text>
         </View>
       ) : (
         leaderboard.map((item, index) => {
@@ -111,6 +123,10 @@ export default function LeaderboardSection({
 
           const rankInfo = getRankDisplay(item.rank);
           const isTopThree = item.rank <= 3;
+          const displayCoins =
+            activePeriod === 'alltime'
+              ? item.coins ?? 0
+              : (item.periodCoins ?? item.coins ?? 0);
 
           return (
             <TouchableOpacity
@@ -125,31 +141,33 @@ export default function LeaderboardSection({
                 entering={FadeInDown.delay(index * 60).duration(300)}
                 style={[
                   styles.leaderItem,
+                  { borderBottomColor: colors.borderSubtle },
                   isTopThree && styles.leaderItemTop,
                   index === leaderboard.length - 1 && styles.leaderItemLast,
-                ]}>
-                {/* Rank */}
+                ]}
+              >
                 <View style={[styles.rankBadge, isTopThree && { backgroundColor: rankInfo.color + '18' }]}>
                   <Text style={[styles.rankText, isTopThree && { color: rankInfo.color }]}>
                     {rankInfo.emoji}
                   </Text>
                 </View>
 
-                {/* Avatar */}
                 <Image source={{ uri: avatarUrl }} style={styles.leaderAvatar} />
 
-                {/* Name & Username */}
                 <View style={styles.nameContainer}>
-                  <Text style={styles.leaderName} numberOfLines={1}>
+                  <Text style={[styles.leaderName, { color: colors.text }]} numberOfLines={1}>
                     {item.firstName} {item.lastName}
                   </Text>
-                  <Text style={styles.leaderHandle}>@{item.username}</Text>
+                  <Text style={[styles.leaderHandle, { color: colors.textMuted }]}>
+                    @{item.username}
+                  </Text>
                 </View>
 
-                {/* Stats */}
                 <View style={styles.statsContainer}>
-                  <Text style={styles.leaderCoins}>🪙 {item.coins.toLocaleString()}</Text>
-                  <Text style={styles.leaderLvl}>Lvl {item.level}</Text>
+                  <Text style={styles.leaderCoins}>🪙 {displayCoins.toLocaleString()}</Text>
+                  <Text style={[styles.leaderLvl, { color: colors.textSecondary }]}>
+                    Lvl {item.level}
+                  </Text>
                 </View>
               </Animated.View>
             </TouchableOpacity>
@@ -162,11 +180,9 @@ export default function LeaderboardSection({
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#FFFFFF',
     borderRadius: 22,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.04,
@@ -182,11 +198,9 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#0F172A',
   },
   periodTabs: {
     flexDirection: 'row',
-    backgroundColor: '#F1F5F9',
     borderRadius: 12,
     padding: 3,
     marginBottom: 14,
@@ -198,7 +212,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   periodTabActive: {
-    backgroundColor: '#FFFFFF',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.08,
@@ -208,7 +221,6 @@ const styles = StyleSheet.create({
   periodTabText: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#94A3B8',
   },
   periodTabTextActive: {
     color: '#7C3AED',
@@ -224,14 +236,12 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 14,
-    color: '#94A3B8',
   },
   leaderItem: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
   },
   leaderItemTop: {
     paddingVertical: 12,
@@ -265,11 +275,9 @@ const styles = StyleSheet.create({
   leaderName: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#1E293B',
   },
   leaderHandle: {
     fontSize: 12,
-    color: '#94A3B8',
     marginTop: 1,
   },
   statsContainer: {
@@ -282,7 +290,6 @@ const styles = StyleSheet.create({
   },
   leaderLvl: {
     fontSize: 11,
-    color: '#64748B',
     marginTop: 2,
   },
 });

@@ -99,6 +99,7 @@ export function useMemoryGame(
   onLose: (level: number) => void,
   recentResults: boolean[],
   aiFeedback: string | null,
+  isPaused: boolean = false,
 ): UseMemoryGameReturn {
   const [screen, setScreen] = useState<GameState>('levelSelect');
   const [config, setConfig] = useState<LevelConfig | null>(null);
@@ -159,7 +160,7 @@ export function useMemoryGame(
   // ── Timer ─────────────────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    if (screen !== 'playing') {
+    if (screen !== 'playing' || isPaused) {
       if (timerRef.current) {
         clearInterval(timerRef.current);
         timerRef.current = null;
@@ -187,7 +188,7 @@ export function useMemoryGame(
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [screen]);
+  }, [screen, isPaused]);
 
   // ── Card Press ─────────────────────────────────────────────────────────────────────
 

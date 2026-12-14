@@ -220,6 +220,37 @@ router.post('/messages/:messageId/react', auth, async (req, res) => {
   }
 });
 
+// @route   DELETE /api/chat/conversations/:conversationId
+// @desc    Leave / delete a conversation for this user
+router.delete('/conversations/:conversationId', auth, async (req, res) => {
+  try {
+    const { conversationId } = req.params;
+    const userId = req.user.id;
+
+    const participant = await prisma.conversationParticipant.findUnique({
+      where: { conversationId_userId: { conversationId, userId } },
+    });
+    if (!participant) return res.status(404).json({ message: 'Conversation not found' });
+
+    // Remove this user from the conversation (soft-leave)
+    await prisma.conversationParticipant.delete({
+      where: { conversationId_userId: { conversationId, userId } },
+    });
+
+    // If no participants remain, clean up the conversation and messages
+    const remaining = await prisma.conversationParticipant.count({ where: { conversationId } });
+    if (remaining === 0) {
+      await prisma.message.deleteMany({ where: { conversationId } });
+      await prisma.conversation.delete({ where: { id: conversationId } });
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    console.error('Delete conversation error:', error);
+    res.status(500).json({ message: 'Server error', error: error.message });
+  }
+});
+
 // @route   DELETE /api/chat/messages/:messageId
 // @desc    Delete message
 router.delete('/messages/:messageId', auth, async (req, res) => {

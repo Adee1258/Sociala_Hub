@@ -53,7 +53,7 @@ interface AuthContextType {
   setNotificationCount: (n: number | ((prev: number) => number)) => void;
   login: (credentials: any) => Promise<any>;
   completeLogin: (userData: any) => Promise<any>;
-  signup: (userData: any) => Promise<void>;
+  signup: (userData: any) => Promise<any>;
   socialLogin: (socialData: any) => Promise<void>;
   logout: () => Promise<void>;
   checkAuth: () => Promise<void>;
@@ -95,9 +95,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!userData) {
       dispatch(setUser(null));
       if (Platform.OS === 'web') {
-        try { localStorage.removeItem('socialhub_cached_user'); } catch (_e) {}
+        try { localStorage.removeItem('socialhub_cached_user'); } catch (_e) { }
       } else {
-        SecureStore.deleteItemAsync('socialhub_cached_user').catch(() => {});
+        SecureStore.deleteItemAsync('socialhub_cached_user').catch(() => { });
       }
       return;
     }
@@ -114,9 +114,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (Platform.OS === 'web') {
         localStorage.setItem('socialhub_cached_user', userStr);
       } else {
-        SecureStore.setItemAsync('socialhub_cached_user', userStr).catch(() => {});
+        SecureStore.setItemAsync('socialhub_cached_user', userStr).catch(() => { });
       }
-    } catch (_e) {}
+    } catch (_e) { }
 
     return cleanUser;
   }, [dispatch]);
@@ -178,9 +178,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dispatch(setUser(null));
         await apiService.removeToken();
         if (Platform.OS === 'web') {
-          try { localStorage.removeItem('socialhub_cached_user'); } catch (_e) {}
+          try { localStorage.removeItem('socialhub_cached_user'); } catch (_e) { }
         } else {
-          SecureStore.deleteItemAsync('socialhub_cached_user').catch(() => {});
+          SecureStore.deleteItemAsync('socialhub_cached_user').catch(() => { });
         }
       }
 
@@ -195,9 +195,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         dispatch(setUser(null));
         await apiService.removeToken();
         if (Platform.OS === 'web') {
-          try { localStorage.removeItem('socialhub_cached_user'); } catch (_e) {}
+          try { localStorage.removeItem('socialhub_cached_user'); } catch (_e) { }
         } else {
-          SecureStore.deleteItemAsync('socialhub_cached_user').catch(() => {});
+          SecureStore.deleteItemAsync('socialhub_cached_user').catch(() => { });
         }
       }
     } finally {
@@ -223,7 +223,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             restored = true;
           }
         }
-      } catch (_e) {}
+      } catch (_e) { }
 
       // Refresh in background
       checkAuth(restored);
@@ -329,7 +329,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         delete safeUpdate.profileCover;
       }
       const updated = { ...reduxUser, ...safeUpdate };
-      dispatch(setUser(JSON.parse(JSON.stringify(updated))));
+      const clean = JSON.parse(JSON.stringify(updated));
+      dispatch(setUser(clean));
+      // Also persist to storage so cold boot shows latest data
+      try {
+        const userStr = JSON.stringify(clean);
+        if (Platform.OS === 'web') {
+          localStorage.setItem('socialhub_cached_user', userStr);
+        } else {
+          SecureStore.setItemAsync('socialhub_cached_user', userStr).catch(() => { });
+        }
+      } catch (_e) { }
     }
   }, [reduxUser, dispatch]);
 

@@ -5,34 +5,26 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
-  Dimensions,
   ScrollView,
   TextInput,
   Animated,
   Alert,
   TouchableOpacity,
   Platform,
+  StatusBar,
 } from 'react-native';
-import { Text, Avatar, FAB, Badge, ActivityIndicator, Menu, IconButton } from 'react-native-paper';
+import { Text, Avatar, FAB, Badge, ActivityIndicator, Menu } from 'react-native-paper';
 import { useRouter, Stack, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import apiService from '@/services/api';
 import { useAuth } from '@/context/AuthContext';
+import { useAppTheme } from '@/context/ThemeContext';
 import * as ImagePicker from 'expo-image-picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getOptimizedImageUrl } from '@/utils/cdn';
 
-const { width } = Dimensions.get('window');
-
 type ChatTab = 'chats' | 'status' | 'calls';
-
-// Sample call log entries for Calls tab
-const sampleCalls = [
-  { id: '1', name: 'Ali Hassan', type: 'audio', direction: 'incoming', time: '2 min ago', duration: '5:23', missed: false },
-  { id: '2', name: 'Sara Khan', type: 'video', direction: 'outgoing', time: '1 hr ago', duration: '12:07', missed: false },
-  { id: '3', name: 'Ahmed Raza', type: 'audio', direction: 'incoming', time: 'Yesterday', duration: '', missed: true },
-];
 
 export default function ChatListScreen() {
   const [activeTab, setActiveTab] = useState<ChatTab>('chats');
@@ -48,7 +40,9 @@ export default function ChatListScreen() {
   const lastFetchRef = useRef<number>(0);
 
   const { user, socket } = useAuth();
+  const { colors } = useAppTheme();
   const router = useRouter();
+  const [myStatusUri, setMyStatusUri] = useState<string | null>(null);
 
   // Load pinned chats and cached conversations from AsyncStorage on mount
   useEffect(() => {
@@ -64,7 +58,7 @@ export default function ChatListScreen() {
             setConversations(parsed);
             setIsLoading(false);
           }
-        } catch (_e) {}
+        } catch (_e) { }
       }
     });
   }, []);
@@ -92,7 +86,7 @@ export default function ChatListScreen() {
       if (Array.isArray(data)) {
         setConversations(data);
         if (data.length > 0) {
-          AsyncStorage.setItem('socialhub_cached_chats', JSON.stringify(data.slice(0, 25))).catch(() => {});
+          AsyncStorage.setItem('socialhub_cached_chats', JSON.stringify(data.slice(0, 25))).catch(() => { });
         }
       }
     } catch (error) {
@@ -105,7 +99,7 @@ export default function ChatListScreen() {
 
   useEffect(() => {
     if (socket) {
-      socket.on('user_status_changed', ({ userId, isOnline }: { userId: string; isOnline: boolean }) => {
+      const handleStatusChange = ({ userId, isOnline }: { userId: string; isOnline: boolean }) => {
         setConversations(prev =>
           prev.map(conv => {
             if (!conv.isGroup) {
@@ -117,9 +111,9 @@ export default function ChatListScreen() {
             return conv;
           })
         );
-      });
+      };
 
-      socket.on('receive_message', (data: any) => {
+      const handleReceiveMessage = (data: any) => {
         setConversations(prev =>
           prev.map(conv =>
             conv.id === data.conversationId || conv._id === data.conversationId
@@ -127,11 +121,15 @@ export default function ChatListScreen() {
               : conv
           )
         );
-      });
+      };
+
+      socket.on('user_status_changed', handleStatusChange);
+      socket.on('receive_message', handleReceiveMessage);
 
       return () => {
-        socket.off('user_status_changed');
-        socket.off('receive_message');
+        // Remove only the specific handlers registered here
+        socket.off('user_status_changed', handleStatusChange);
+        socket.off('receive_message', handleReceiveMessage);
       };
     }
   }, [socket]);
@@ -142,399 +140,406 @@ export default function ChatListScreen() {
     }, [])
   );
 
+  const handleDeleteConversation = async (convId: string, displayName: string) => {
+    Alert.alert(
+      'Delete Chat',
+      `Delete your conversation with ${displayName}? This cannot be undone.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setConversations(prev => prev.filter(c => (c.id || c._id) !== convId));
+            setPinnedIds(prev => {
+              const next = prev.filter(id => id !== convId);
+              AsyncStorage.setItem('pinnedChats', JSON.stringify(next)).catch(() => { });
+              return next;
+            });
+            try {
+              await apiService.deleteConversation(convId);
+            } catch (_e) {
+              // Conversation may already be gone on server; local removal is fine
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const onRefresh = () => {
     setIsRefreshing(true);
     fetchConversations(true);
   };
 
-  const openSearch = () => {
-    setIsSearching(true);
-    Animated.timing(searchAnim, { toValue: 1, duration: 250, useNativeDriver: false }).start(() => {
-      searchInputRef.current?.focus();
-    });
-  };
-
-  const closeSearch = () => {
-    setIsSearching(false);
-    setSearchQuery('');
-    Animated.timing(searchAnim, { toValue: 0, duration: 200, useNativeDriver: false }).start();
-  };
-
-  const getRecipient = (conv: any) => {
-    if (!conv.participants) return null;
-    const me = user?.id || user?._id;
-    const participant = conv.participants.find(
-      (p: any) => p.user?.id !== me && p.user?._id !== me
-    );
-    return participant?.user || conv.participants[0]?.user;
-  };
-
-  const getDisplayName = (conv: any) => {
-    if (conv.isGroup) return conv.groupName || 'Group Chat';
-    const rec = getRecipient(conv);
-    if (!rec) return 'Unknown';
-    return `${rec.firstName || ''} ${rec.lastName || ''}`.trim();
-  };
-
-  const getLastMessageText = (conv: any) => {
-    const msg = conv.lastMessage;
-    if (!msg) return 'Say hello! 👋';
-    if (msg.text) return msg.text;
-    if (msg.media?.length) return '📷 Media';
-    return 'No messages yet';
-  };
-
-  const filteredConversations = conversations.filter(conv => {
-    if (!searchQuery) return true;
-    const name = getDisplayName(conv).toLowerCase();
-    return name.includes(searchQuery.toLowerCase());
+const openSearch = () => {
+  setIsSearching(true);
+  Animated.timing(searchAnim, { toValue: 1, duration: 250, useNativeDriver: false }).start(() => {
+    searchInputRef.current?.focus();
   });
+};
 
-  const pinnedConvs = filteredConversations.filter(c => pinnedIds.includes(c.id || c._id));
-  const unpinnedConvs = filteredConversations.filter(c => !pinnedIds.includes(c.id || c._id));
+const closeSearch = () => {
+  setIsSearching(false);
+  setSearchQuery('');
+  Animated.timing(searchAnim, { toValue: 0, duration: 200, useNativeDriver: false }).start();
+};
 
-  const renderChatItem = ({ item }: { item: any }) => {
-    const convId = item.id || item._id;
-    const isPinned = pinnedIds.includes(convId);
-    const recipient = getRecipient(item);
-    const displayName = getDisplayName(item);
-    const lastMsg = getLastMessageText(item);
-    const time = item.updatedAt
-      ? new Date(item.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      : '';
-    const isOnline = !item.isGroup && recipient?.isOnline;
-
-    return (
-      <Pressable
-        style={({ pressed }) => [styles.chatItem, pressed && styles.chatItemPressed]}
-        onPress={() => router.push(`/chat/${convId}` as any)}
-        onLongPress={() => {
-          Alert.alert(
-            displayName,
-            'Chat options',
-            [
-              { text: isPinned ? 'Unpin Chat' : 'Pin Chat', onPress: () => togglePin(convId) },
-              { text: 'Delete Chat', style: 'destructive', onPress: () => {} },
-              { text: 'Cancel', style: 'cancel' },
-            ]
-          );
-        }}
-      >
-        {/* Avatar with status ring */}
-        <View style={styles.avatarWrapper}>
-          <LinearGradient
-            colors={isOnline ? ['#7C3AED', '#EC4899', '#F59E0B'] : ['transparent', 'transparent']}
-            style={[styles.statusRing, !isOnline && { padding: 0 }]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            <View style={[styles.avatarInner, { borderColor: isOnline ? '#0F172A' : 'transparent' }]}>
-              {(recipient?.profilePicture || item.groupPicture) ? (
-                <Avatar.Image
-                  size={50}
-                  source={{
-                    uri: getOptimizedImageUrl(recipient?.profilePicture || item.groupPicture, {
-                      avatar: true,
-                      width: 100,
-                    }),
-                  }}
-                />
-              ) : (
-                <Avatar.Text
-                  size={50}
-                  label={displayName.substring(0, 2).toUpperCase()}
-                  style={{ backgroundColor: '#4C1D95' }}
-                  labelStyle={{ color: '#E9D5FF', fontWeight: '800' }}
-                />
-              )}
-            </View>
-          </LinearGradient>
-          {isOnline && <View style={styles.onlineDot} />}
-          {isPinned && (
-            <View style={styles.pinBadge}>
-              <MaterialCommunityIcons name="pin" size={10} color="#FFF" />
-            </View>
-          )}
-        </View>
-
-        {/* Chat info */}
-        <View style={styles.chatInfo}>
-          <View style={styles.chatHeaderRow}>
-            <Text style={styles.chatName} numberOfLines={1}>
-              {displayName}
-              {item.isGroup && (
-                <Text style={styles.groupBadge}>  👥</Text>
-              )}
-            </Text>
-            <Text style={[styles.chatTime, { color: item.unread > 0 ? '#A78BFA' : '#64748B' }]}>
-              {time}
-            </Text>
-          </View>
-          <View style={styles.chatFooterRow}>
-            <Text style={[styles.lastMessage, item.unread > 0 && styles.unreadMsg]} numberOfLines={1}>
-              {lastMsg}
-            </Text>
-            {item.unread > 0 && (
-              <Badge style={styles.unreadBadge}>{item.unread > 99 ? '99+' : item.unread}</Badge>
-            )}
-          </View>
-        </View>
-      </Pressable>
-    );
-  };
-
-  // ── Status Tab ──────────────────────────────────────────────────────
-  const renderStatus = () => (
-    <ScrollView style={styles.fill} showsVerticalScrollIndicator={false}>
-      {/* My status */}
-      <TouchableOpacity style={styles.myStatusRow} activeOpacity={0.7}>
-        <View style={styles.addStatusWrapper}>
-          <Avatar.Image
-            size={56}
-            source={{
-              uri: getOptimizedImageUrl(user?.profilePicture || 'https://i.pravatar.cc/150?u=me', {
-                avatar: true,
-                width: 120,
-              }),
-            }}
-          />
-          <View style={styles.addStatusIcon}>
-            <MaterialCommunityIcons name="plus" size={14} color="#FFF" />
-          </View>
-        </View>
-        <View style={{ marginLeft: 15 }}>
-          <Text style={styles.myStatusTitle}>My Status</Text>
-          <Text style={styles.myStatusSub}>Tap to add status update</Text>
-        </View>
-      </TouchableOpacity>
-
-      <View style={styles.sectionDivider} />
-      <Text style={styles.sectionLabel}>RECENT UPDATES</Text>
-
-      {/* Placeholder status items */}
-      {[
-        { name: 'Sara Khan', time: '5 min ago', color: '#7C3AED' },
-        { name: 'Ahmed Raza', time: '1 hr ago', color: '#EC4899' },
-        { name: 'Bilal Asif', time: '3 hr ago', color: '#F59E0B' },
-      ].map((s, i) => (
-        <TouchableOpacity key={i} style={styles.statusItem} activeOpacity={0.7}>
-          <LinearGradient colors={[s.color, '#EC4899']} style={styles.statusRingGradient}>
-            <View style={styles.statusAvatarInner}>
-              <Avatar.Text size={46} label={s.name.substring(0, 2).toUpperCase()} style={{ backgroundColor: s.color + '99' }} />
-            </View>
-          </LinearGradient>
-          <View style={{ marginLeft: 15 }}>
-            <Text style={styles.statusName}>{s.name}</Text>
-            <Text style={styles.statusTime}>{s.time}</Text>
-          </View>
-        </TouchableOpacity>
-      ))}
-    </ScrollView>
+const getRecipient = (conv: any) => {
+  if (!conv.participants) return null;
+  const me = user?.id || user?._id;
+  const participant = conv.participants.find(
+    (p: any) => p.user?.id !== me && p.user?._id !== me
   );
+  return participant?.user || conv.participants[0]?.user;
+};
 
-  // ── Calls Tab ───────────────────────────────────────────────────────
-  const renderCalls = () => (
-    <ScrollView style={styles.fill} showsVerticalScrollIndicator={false}>
-      {/* Create call link */}
-      <TouchableOpacity style={styles.callLinkRow} activeOpacity={0.8}>
-        <View style={styles.callLinkIcon}>
-          <MaterialCommunityIcons name="link-variant" size={22} color="#A78BFA" />
-        </View>
-        <View>
-          <Text style={styles.callLinkTitle}>Create call link</Text>
-          <Text style={styles.callLinkSub}>Share a link for your SocialHub call</Text>
-        </View>
-      </TouchableOpacity>
+const getDisplayName = (conv: any) => {
+  if (conv.isGroup) return conv.groupName || 'Group Chat';
+  const rec = getRecipient(conv);
+  if (!rec) return 'Unknown';
+  return `${rec.firstName || ''} ${rec.lastName || ''}`.trim();
+};
 
-      <Text style={styles.sectionLabel}>RECENT</Text>
+const getLastMessageText = (conv: any) => {
+  const msg = conv.lastMessage;
+  if (!msg) return 'Say hello! 👋';
+  if (msg.text) return msg.text;
+  if (msg.media?.length) return '📷 Media';
+  return 'No messages yet';
+};
 
-      {sampleCalls.map(call => (
-        <View key={call.id} style={styles.callItem}>
-          <Avatar.Text
-            size={50}
-            label={call.name.substring(0, 2).toUpperCase()}
-            style={{ backgroundColor: call.missed ? '#4B1D1D' : '#1D1B4B' }}
-            labelStyle={{ color: call.missed ? '#FCA5A5' : '#C4B5FD' }}
-          />
-          <View style={styles.callInfo}>
-            <Text style={[styles.callName, call.missed && { color: '#EF4444' }]}>{call.name}</Text>
-            <View style={styles.callMeta}>
-              <Ionicons
-                name={
-                  call.missed ? 'call-outline' :
-                  call.direction === 'incoming' ? 'arrow-down-outline' : 'arrow-up-outline'
-                }
-                size={14}
-                color={call.missed ? '#EF4444' : '#64748B'}
-              />
-              <MaterialCommunityIcons
-                name={call.type === 'video' ? 'video-outline' : 'phone-outline'}
-                size={13}
-                color="#64748B"
-                style={{ marginLeft: 4 }}
-              />
-              <Text style={styles.callTime}>{call.time}</Text>
-              {call.duration ? <Text style={styles.callDuration}> · {call.duration}</Text> : null}
-            </View>
-          </View>
-          <IconButton
-            icon={call.type === 'video' ? 'video' : 'phone'}
-            iconColor="#A78BFA"
-            size={22}
-            onPress={() => Alert.alert('Call', `Calling ${call.name}...`)}
-          />
-        </View>
-      ))}
-    </ScrollView>
-  );
+const filteredConversations = conversations.filter(conv => {
+  if (!searchQuery) return true;
+  const name = getDisplayName(conv).toLowerCase();
+  return name.includes(searchQuery.toLowerCase());
+});
+
+const pinnedConvs = filteredConversations.filter(c => pinnedIds.includes(c.id || c._id));
+const unpinnedConvs = filteredConversations.filter(c => !pinnedIds.includes(c.id || c._id));
+
+const renderChatItem = ({ item }: { item: any }) => {
+  const convId = item.id || item._id;
+  const isPinned = pinnedIds.includes(convId);
+  const recipient = getRecipient(item);
+  const displayName = getDisplayName(item);
+  const lastMsg = getLastMessageText(item);
+  const time = item.updatedAt
+    ? new Date(item.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : '';
+  const isOnline = !item.isGroup && recipient?.isOnline;
 
   return (
-    <View style={styles.container}>
-      <Stack.Screen options={{ headerShown: false }} />
-
-      {/* ── Modern Light Header ─────────────────────────────────────────── */}
-      <View style={styles.header}>
-        {isSearching ? (
-          <View style={styles.searchBar}>
-            <Ionicons name="search" size={20} color="#7C3AED" />
-            <TextInput
-              ref={searchInputRef}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Search conversations..."
-              placeholderTextColor="#94A3B8"
-              style={styles.searchInput}
-              autoFocus
-            />
-            <Pressable onPress={closeSearch}>
-              <Ionicons name="close" size={22} color="#64748B" />
-            </Pressable>
+    <Pressable
+      style={({ pressed }) => [styles.chatItem, pressed && styles.chatItemPressed]}
+      onPress={() => router.push(`/chat/${convId}` as any)}
+      onLongPress={() => {
+        Alert.alert(
+          displayName,
+          'Chat options',
+          [
+            { text: isPinned ? 'Unpin Chat' : 'Pin Chat', onPress: () => togglePin(convId) },
+            { text: 'Delete Chat', style: 'destructive', onPress: () => handleDeleteConversation(convId, displayName) },
+            { text: 'Cancel', style: 'cancel' },
+          ]
+        );
+      }}
+    >
+      {/* Avatar with status ring */}
+      <View style={styles.avatarWrapper}>
+        <LinearGradient
+          colors={isOnline ? ['#7C3AED', '#EC4899', '#F59E0B'] : ['transparent', 'transparent']}
+          style={[styles.statusRing, !isOnline && { padding: 0 }]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+        >
+          <View style={[styles.avatarInner, { borderColor: isOnline ? '#0F172A' : 'transparent' }]}>
+            {(recipient?.profilePicture || item.groupPicture) ? (
+              <Avatar.Image
+                size={50}
+                source={{
+                  uri: getOptimizedImageUrl(recipient?.profilePicture || item.groupPicture, {
+                    avatar: true,
+                    width: 100,
+                  }),
+                }}
+              />
+            ) : (
+              <Avatar.Text
+                size={50}
+                label={displayName.substring(0, 2).toUpperCase()}
+                style={{ backgroundColor: '#4C1D95' }}
+                labelStyle={{ color: '#E9D5FF', fontWeight: '800' }}
+              />
+            )}
           </View>
-        ) : (
-          <View style={styles.headerTop}>
-            <View>
-              <Text style={styles.headerTitle}>Messages</Text>
-              <Text style={styles.headerSub}>
-                {conversations.length} conversation{conversations.length !== 1 ? 's' : ''}
-              </Text>
-            </View>
-            <View style={styles.headerActions}>
-              <Pressable style={styles.headerIconBtn} onPress={openSearch}>
-                <Ionicons name="search" size={20} color="#7C3AED" />
-              </Pressable>
-              <Menu
-                visible={menuVisible}
-                onDismiss={() => setMenuVisible(false)}
-                contentStyle={styles.menuContent}
-                anchor={
-                  <Pressable style={styles.headerIconBtn} onPress={() => setMenuVisible(true)}>
-                    <MaterialCommunityIcons name="dots-vertical" size={22} color="#7C3AED" />
-                  </Pressable>
-                }
-              >
-                <Menu.Item
-                  onPress={() => { setMenuVisible(false); router.push('/select-contact' as any); }}
-                  title="New Chat"
-                  leadingIcon="message-plus-outline"
-                  titleStyle={styles.menuItem}
-                />
-                <Menu.Item onPress={() => setMenuVisible(false)} title="New Group" leadingIcon="account-group-outline" titleStyle={styles.menuItem} />
-                <Menu.Item onPress={() => setMenuVisible(false)} title="Starred Messages" leadingIcon="star-outline" titleStyle={styles.menuItem} />
-                <Menu.Item onPress={() => setMenuVisible(false)} title="Settings" leadingIcon="cog-outline" titleStyle={styles.menuItem} />
-              </Menu>
-            </View>
+        </LinearGradient>
+        {isOnline && <View style={styles.onlineDot} />}
+        {isPinned && (
+          <View style={styles.pinBadge}>
+            <MaterialCommunityIcons name="pin" size={10} color="#FFF" />
           </View>
         )}
-
-        {/* ── Tab Bar ─────────────────────────────────────────────── */}
-        <View style={styles.tabBar}>
-          {(['chats', 'status', 'calls'] as ChatTab[]).map(tab => (
-            <Pressable
-              key={tab}
-              style={[styles.tabItem, activeTab === tab && styles.activeTabItem]}
-              onPress={() => setActiveTab(tab)}
-            >
-              <MaterialCommunityIcons
-                name={tab === 'chats' ? 'message-text-outline' : tab === 'status' ? 'circle-outline' : 'phone-outline'}
-                size={18}
-                color={activeTab === tab ? '#7C3AED' : '#64748B'}
-              />
-              <Text style={[styles.tabLabel, activeTab === tab && styles.activeTabLabel]}>
-                {tab.charAt(0).toUpperCase() + tab.slice(1)}
-              </Text>
-              {tab === 'chats' && conversations.length > 0 && (
-                <View style={styles.tabCountBadge}>
-                  <Text style={styles.tabCountText}>{conversations.length}</Text>
-                </View>
-              )}
-            </Pressable>
-          ))}
-        </View>
       </View>
 
-      {/* ── Content ────────────────────────────────────────────────── */}
-      {activeTab === 'chats' && (
-        <View style={styles.fill}>
-          {isLoading ? (
-            <View style={styles.centered}>
-              <ActivityIndicator color="#7C3AED" size="large" />
-            </View>
-          ) : (
-            <FlatList
-              data={[
-                ...pinnedConvs.map(c => ({ ...c, _sectionPin: true })),
-                ...unpinnedConvs,
-              ]}
-              renderItem={({ item, index }) => {
-                const isFirstPinned = item._sectionPin && index === 0;
-                const isFirstUnpinned = !item._sectionPin && (pinnedConvs.length === 0 ? index === 0 : index === pinnedConvs.length);
-                return (
-                  <>
-                    {isFirstPinned && (
-                      <View style={styles.sectionHeaderRow}>
-                        <MaterialCommunityIcons name="pin" size={14} color="#A78BFA" />
-                        <Text style={styles.sectionHeaderText}>PINNED</Text>
-                      </View>
-                    )}
-                    {isFirstUnpinned && pinnedConvs.length > 0 && (
-                      <View style={styles.sectionHeaderRow}>
-                        <MaterialCommunityIcons name="message-text-outline" size={14} color="#64748B" />
-                        <Text style={[styles.sectionHeaderText, { color: '#64748B' }]}>ALL CHATS</Text>
-                      </View>
-                    )}
-                    {renderChatItem({ item })}
-                  </>
-                );
-              }}
-              keyExtractor={(item) => item.id || item._id}
-              contentContainerStyle={[styles.listContent, !filteredConversations.length && styles.emptyList]}
-              showsVerticalScrollIndicator={false}
-              refreshControl={
-                <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} colors={['#7C3AED']} tintColor="#7C3AED" />
-              }
-              ListEmptyComponent={
-                <View style={styles.emptyContainer}>
-                  <MaterialCommunityIcons name="message-text-outline" size={70} color="#1E1B4B" />
-                  <Text style={styles.emptyTitle}>No conversations yet</Text>
-                  <Text style={styles.emptySubtitle}>Start a new chat by tapping the button below</Text>
-                </View>
-              }
-            />
+      {/* Chat info */}
+      <View style={styles.chatInfo}>
+        <View style={styles.chatHeaderRow}>
+          <Text style={[styles.chatName, { color: colors.text }]} numberOfLines={1}>
+            {displayName}
+            {item.isGroup && (
+              <Text style={styles.groupBadge}>  👥</Text>
+            )}
+          </Text>
+          <Text style={[styles.chatTime, { color: item.unread > 0 ? '#A78BFA' : '#64748B' }]}>
+            {time}
+          </Text>
+        </View>
+        <View style={styles.chatFooterRow}>
+          <Text style={[styles.lastMessage, item.unread > 0 && styles.unreadMsg]} numberOfLines={1}>
+            {lastMsg}
+          </Text>
+          {item.unread > 0 && (
+            <Badge style={styles.unreadBadge}>{item.unread > 99 ? '99+' : item.unread}</Badge>
           )}
+        </View>
+      </View>
+    </Pressable>
+  );
+};
 
-          <FAB
-            icon="message-plus"
-            style={styles.fab}
-            color="#FFF"
-            onPress={() => router.push('/select-contact' as any)}
+  const handleAddStatus = async () => {
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets?.[0]?.uri) {
+        setMyStatusUri(result.assets[0].uri);
+        Alert.alert('Status Updated', 'Your status photo is set.');
+      }
+    } catch {
+      Alert.alert('Status', 'Could not open image picker.');
+    }
+  };
+
+// ── Status Tab ──────────────────────────────────────────────────────
+const renderStatus = () => (
+  <ScrollView style={[styles.fill, { backgroundColor: colors.bg }]} showsVerticalScrollIndicator={false}>
+    {/* My status */}
+    <TouchableOpacity style={styles.myStatusRow} activeOpacity={0.7} onPress={handleAddStatus}>
+      <View style={styles.addStatusWrapper}>
+        <Avatar.Image
+          size={56}
+          source={{
+            uri: myStatusUri || getOptimizedImageUrl(user?.profilePicture || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(user?.firstName || 'Me') + '&background=EDE9FE&color=7C3AED', {
+              avatar: true,
+              width: 120,
+            }),
+          }}
+        />
+        <View style={[styles.addStatusIcon, { borderColor: colors.bg }]}>
+          <MaterialCommunityIcons name="plus" size={14} color="#FFF" />
+        </View>
+      </View>
+      <View style={{ marginLeft: 15 }}>
+        <Text style={[styles.myStatusTitle, { color: colors.text }]}>My Status</Text>
+        <Text style={[styles.myStatusSub, { color: colors.textMuted }]}>
+          {myStatusUri ? 'Status active · Tap to change' : 'Tap to add status update'}
+        </Text>
+      </View>
+    </TouchableOpacity>
+
+    <View style={[styles.sectionDivider, { backgroundColor: colors.borderSubtle }]} />
+    <Text style={styles.sectionLabel}>RECENT UPDATES</Text>
+
+    <View style={styles.emptyContainer}>
+      <MaterialCommunityIcons name="circle-slice-8" size={56} color={colors.textMuted} />
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>No recent updates</Text>
+      <Text style={[styles.emptySubtitle, { color: colors.textMuted }]}>
+        Status updates from your contacts will appear here
+      </Text>
+    </View>
+  </ScrollView>
+);
+
+// ── Calls Tab ───────────────────────────────────────────────────────
+const renderCalls = () => (
+  <ScrollView style={[styles.fill, { backgroundColor: colors.bg }]} showsVerticalScrollIndicator={false}>
+    {/* Create call link */}
+    <TouchableOpacity
+      style={styles.callLinkRow}
+      activeOpacity={0.8}
+      onPress={() => router.push('/select-contact' as any)}
+    >
+      <View style={[styles.callLinkIcon, { backgroundColor: colors.accentSoft }]}>
+        <MaterialCommunityIcons name="link-variant" size={22} color="#7C3AED" />
+      </View>
+      <View>
+        <Text style={[styles.callLinkTitle, { color: colors.text }]}>Start a call</Text>
+        <Text style={[styles.callLinkSub, { color: colors.textMuted }]}>Select a contact from your chats</Text>
+      </View>
+    </TouchableOpacity>
+
+    <Text style={styles.sectionLabel}>RECENT</Text>
+
+    <View style={styles.emptyContainer}>
+      <MaterialCommunityIcons name="phone-outline" size={56} color={colors.textMuted} />
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>No recent calls</Text>
+      <Text style={[styles.emptySubtitle, { color: colors.textMuted }]}>
+        Your audio and video call history will show up here
+      </Text>
+    </View>
+  </ScrollView>
+);
+
+return (
+  <View style={[styles.container, { backgroundColor: colors.bg }]}>
+    <StatusBar barStyle={colors.statusBarStyle} backgroundColor={colors.bg} />
+    <Stack.Screen options={{ headerShown: false }} />
+
+    {/* ── Modern Header ─────────────────────────────────────────── */}
+    <View style={[styles.header, { backgroundColor: colors.bg, borderBottomColor: colors.borderSubtle }]}>
+      {isSearching ? (
+        <View style={[styles.searchBar, { backgroundColor: colors.inputBg }]}>
+          <Ionicons name="search" size={20} color="#7C3AED" />
+          <TextInput
+            ref={searchInputRef}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search conversations..."
+            placeholderTextColor={colors.textMuted}
+            style={[styles.searchInput, { color: colors.text }]}
+            autoFocus
           />
+          <Pressable onPress={closeSearch}>
+            <Ionicons name="close" size={22} color={colors.textSecondary} />
+          </Pressable>
+        </View>
+      ) : (
+        <View style={styles.headerTop}>
+          <View>
+            <Text style={[styles.headerTitle, { color: colors.text }]}>Messages</Text>
+            <Text style={[styles.headerSub, { color: colors.textMuted }]}>
+              {conversations.length} conversation{conversations.length !== 1 ? 's' : ''}
+            </Text>
+          </View>
+          <View style={styles.headerActions}>
+            <Pressable style={[styles.headerIconBtn, { backgroundColor: colors.iconBg, borderColor: colors.borderSubtle }]} onPress={openSearch}>
+              <Ionicons name="search" size={20} color="#7C3AED" />
+            </Pressable>
+            <Menu
+              visible={menuVisible}
+              onDismiss={() => setMenuVisible(false)}
+              contentStyle={[styles.menuContent, { backgroundColor: colors.card, borderColor: colors.border }]}
+              anchor={
+                <Pressable style={[styles.headerIconBtn, { backgroundColor: colors.iconBg, borderColor: colors.borderSubtle }]} onPress={() => setMenuVisible(true)}>
+                  <MaterialCommunityIcons name="dots-vertical" size={22} color="#7C3AED" />
+                </Pressable>
+              }
+            >
+              <Menu.Item
+                onPress={() => { setMenuVisible(false); router.push('/select-contact' as any); }}
+                title="New Chat"
+                leadingIcon="message-plus-outline"
+                titleStyle={[styles.menuItem, { color: colors.text }]}
+              />
+              <Menu.Item onPress={() => { setMenuVisible(false); router.push('/(tabs)/menu'); }} title="Settings" leadingIcon="cog-outline" titleStyle={[styles.menuItem, { color: colors.text }]} />
+            </Menu>
+          </View>
         </View>
       )}
 
-      {activeTab === 'status' && renderStatus()}
-      {activeTab === 'calls' && renderCalls()}
+      {/* ── Tab Bar ─────────────────────────────────────────────── */}
+      <View style={styles.tabBar}>
+        {(['chats', 'status', 'calls'] as ChatTab[]).map(tab => (
+          <Pressable
+            key={tab}
+            style={[styles.tabItem, activeTab === tab && styles.activeTabItem]}
+            onPress={() => setActiveTab(tab)}
+          >
+            <MaterialCommunityIcons
+              name={tab === 'chats' ? 'message-text-outline' : tab === 'status' ? 'circle-outline' : 'phone-outline'}
+              size={18}
+              color={activeTab === tab ? '#7C3AED' : colors.textSecondary}
+            />
+            <Text style={[styles.tabLabel, { color: colors.textSecondary }, activeTab === tab && styles.activeTabLabel]}>
+              {tab.charAt(0).toUpperCase() + tab.slice(1)}
+            </Text>
+            {tab === 'chats' && conversations.length > 0 && (
+              <View style={styles.tabCountBadge}>
+                <Text style={styles.tabCountText}>{conversations.length}</Text>
+              </View>
+            )}
+          </Pressable>
+        ))}
+      </View>
     </View>
-  );
+
+    {/* ── Content ────────────────────────────────────────────────── */}
+    {activeTab === 'chats' && (
+      <View style={[styles.fill, { backgroundColor: colors.bg }]}>
+        {isLoading ? (
+          <View style={styles.centered}>
+            <ActivityIndicator color="#7C3AED" size="large" />
+          </View>
+        ) : (
+          <FlatList
+            data={[
+              ...pinnedConvs.map(c => ({ ...c, _sectionPin: true })),
+              ...unpinnedConvs,
+            ]}
+            renderItem={({ item, index }) => {
+              const isFirstPinned = item._sectionPin && index === 0;
+              const isFirstUnpinned = !item._sectionPin && (pinnedConvs.length === 0 ? index === 0 : index === pinnedConvs.length);
+              return (
+                <>
+                  {isFirstPinned && (
+                    <View style={styles.sectionHeaderRow}>
+                      <MaterialCommunityIcons name="pin" size={14} color="#A78BFA" />
+                      <Text style={styles.sectionHeaderText}>PINNED</Text>
+                    </View>
+                  )}
+                  {isFirstUnpinned && pinnedConvs.length > 0 && (
+                    <View style={styles.sectionHeaderRow}>
+                      <MaterialCommunityIcons name="message-text-outline" size={14} color="#64748B" />
+                      <Text style={[styles.sectionHeaderText, { color: '#64748B' }]}>ALL CHATS</Text>
+                    </View>
+                  )}
+                  {renderChatItem({ item })}
+                </>
+              );
+            }}
+            keyExtractor={(item) => item.id || item._id}
+            contentContainerStyle={[styles.listContent, !filteredConversations.length && styles.emptyList]}
+            showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} colors={['#7C3AED']} tintColor="#7C3AED" />
+            }
+            ListEmptyComponent={
+              <View style={styles.emptyContainer}>
+                <MaterialCommunityIcons name="message-text-outline" size={70} color="#1E1B4B" />
+                <Text style={styles.emptyTitle}>No conversations yet</Text>
+                <Text style={styles.emptySubtitle}>Start a new chat by tapping the button below</Text>
+              </View>
+            }
+          />
+        )}
+
+        <FAB
+          icon="message-plus"
+          style={styles.fab}
+          color="#FFF"
+          onPress={() => router.push('/select-contact' as any)}
+        />
+      </View>
+    )}
+
+    {activeTab === 'status' && renderStatus()}
+    {activeTab === 'calls' && renderCalls()}
+  </View>
+);
 }
 
 const styles = StyleSheet.create({

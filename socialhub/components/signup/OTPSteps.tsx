@@ -1,6 +1,6 @@
 import React, { useState, useRef, memo } from 'react';
 import { View, TextInput, Pressable, StyleSheet, Text, ScrollView, Modal } from 'react-native';
-import { Button } from 'react-native-paper';
+import { Button, TextInput as PaperTextInput } from 'react-native-paper';
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { StepHeader, signupStyles } from './SignupSteps';
 
@@ -227,7 +227,7 @@ const OTPInput = memo(function OTPInput({ code, setCode, length = 6 }: OTPInputP
       {Array.from({ length }).map((_, index) => (
         <TextInput
           key={index}
-          ref={(ref) => (inputRefs.current[index] = ref)}
+          ref={(ref) => { inputRefs.current[index] = ref; }}
           style={[
             otpStyles.input,
             focusedIndex === index && otpStyles.inputFocused,
@@ -423,7 +423,7 @@ export const StepEmailInput = memo(function StepEmailInput({
       <Text style={styles.subtitle}>We&apos;ll send a 6-digit verification code to verify it&apos;s really you</Text>
 
       <View style={styles.inputContainer}>
-        <TextInput
+        <PaperTextInput
           label="Email Address"
           value={email}
           onChangeText={setEmail}
@@ -434,7 +434,7 @@ export const StepEmailInput = memo(function StepEmailInput({
           keyboardType="email-address"
           autoCapitalize="none"
           placeholder="example@mail.com"
-          left={<TextInput.Icon icon="email" color="#64748B" />}
+          left={<PaperTextInput.Icon icon="email" color="#64748B" />}
           editable={!isLoading}
         />
       </View>
@@ -503,7 +503,7 @@ export const StepPhoneInput = memo(function StepPhoneInput({
         </Pressable>
 
         <View style={styles.numberInputWrapper}>
-          <TextInput
+          <PaperTextInput
             label="Phone Number"
             value={phoneNumber}
             onChangeText={(t) => setPhoneNumber(t.replace(/[^0-9]/g, ''))}

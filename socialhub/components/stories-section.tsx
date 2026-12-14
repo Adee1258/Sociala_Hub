@@ -20,6 +20,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useAuth } from '@/context/AuthContext';
+import { useAppTheme } from '@/context/ThemeContext';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const STORY_DURATION = 5000; // 5 seconds per story slide
@@ -121,6 +122,7 @@ const DEFAULT_COMMUNITY_STORIES: UserStoryGroup[] = [
 
 export function StoriesSection() {
   const { user } = useAuth();
+  const { colors } = useAppTheme();
   const [myStories, setMyStories] = useState<SingleStory[]>([]);
   const [viewedGroupIds, setViewedGroupIds] = useState<string[]>([]);
 
@@ -332,7 +334,7 @@ export function StoriesSection() {
   const currentStory = currentGroup ? currentGroup.stories[activeStoryIndex] : null;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.bg, borderBottomColor: colors.borderSubtle }]}>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -354,13 +356,13 @@ export function StoriesSection() {
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
                     style={styles.gradientRing}>
-                    <View style={styles.avatarInner}>
+                    <View style={[styles.avatarInner, { borderColor: colors.bg, backgroundColor: colors.cardMuted }]}>
                       <Image source={{ uri: group.avatar }} style={styles.avatar} contentFit="cover" />
                     </View>
                   </LinearGradient>
                 ) : (
                   <View style={[styles.plainRing, isViewed && styles.viewedRing]}>
-                    <View style={styles.avatarInner}>
+                    <View style={[styles.avatarInner, { borderColor: colors.bg, backgroundColor: colors.cardMuted }]}>
                       <Image source={{ uri: group.avatar }} style={styles.avatar} contentFit="cover" />
                     </View>
                   </View>
@@ -369,7 +371,7 @@ export function StoriesSection() {
                 {/* Add Story (+) button for current user */}
                 {isMe && (
                   <Pressable
-                    style={styles.addBadge}
+                    style={[styles.addBadge, { borderColor: colors.bg }]}
                     onPress={handleAddNewStory}
                     hitSlop={8}>
                     <Ionicons name="add" size={14} color="#FFFFFF" />
@@ -377,7 +379,7 @@ export function StoriesSection() {
                 )}
               </View>
 
-              <Text style={styles.name} numberOfLines={1}>
+              <Text style={[styles.name, { color: colors.textSecondary }]} numberOfLines={1}>
                 {isMe ? 'Your Story' : group.name.split(' ')[0]}
               </Text>
             </Pressable>
