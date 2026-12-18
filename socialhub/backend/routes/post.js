@@ -66,6 +66,26 @@ const emitNotification = (io, userId, notification) => {
   } catch (_e) {}
 };
 
+// Helper: invalidate user/feed/profile-bundle caches safely with short timeout
+const invalidatePostCaches = async (userId, username = null) => {
+  try {
+    const keys = [
+      `user:${userId}`,
+      `feed:p1:${userId}`,
+      `bundle:${userId}:${userId}`,
+      `bundle:${userId}:anon`,
+    ];
+    if (username) {
+      const lower = username.toLowerCase();
+      keys.push(`bundle:${lower}:${userId}`, `bundle:${lower}:anon`);
+    }
+    await Promise.race([
+      Promise.allSettled(keys.map((k) => redis.del(k))),
+      new Promise((resolve) => setTimeout(resolve, 400)),
+    ]);
+  } catch (_e) {}
+};
+
 // @route   GET /api/posts/feed
 router.get('/feed', auth, async (req, res) => {
   try {
@@ -271,11 +291,11 @@ router.get('/upload-signature', auth, (req, res) => {
   try {
     const timestamp = Math.round(new Date().getTime() / 1000);
     const folder = 'socialhub/posts';
-    // resource_type MUST be included in the signed params when it will be sent in the upload
-    // request — otherwise Cloudinary returns 400 Invalid Signature for video uploads.
+    // resource_type is part of the upload endpoint URL (/v1_1/<cloud>/<resourceType>/upload)
+    // and MUST NOT be signed (Cloudinary excludes resource_type from signature calculation).
     const resourceType = req.query.resourceType === 'video' ? 'video' : 'auto';
     const signature = cloudinary.utils.api_sign_request(
-      { timestamp, folder, resource_type: resourceType },
+      { timestamp, folder },
       process.env.CLOUDINARY_API_SECRET
     );
     res.json({
@@ -381,16 +401,24 @@ router.post('/', auth, safePostsUpload, async (req, res) => {
           (VIDEO_EXTS.test(mediaUrl) || /\/video\/upload\//i.test(mediaUrl) ? 'video' : 'image');
         mediaItems.push({ url: mediaUrl, type: detectedType });
       }
+    } else if (req.fileValidationError) {
+      return res.status(400).json({ message: req.fileValidationError });
     }
 
-    // Auto-classify all video uploads as Reels so they appear in both Reels tab & user reels
-    const hasVideo = isReelBool || mediaItems.some((m) => m.type === 'video');
+    // Only mark as Reel when explicitly requested AND post has video media
+    // Normal video posts (isReel: false) appear in the main Feed & Profile Posts tab
+    const hasVideoMedia = mediaItems.some((m) => m.type === 'video');
+    const finalIsReel = isReelBool && hasVideoMedia;
+
+    if (!content?.trim() && mediaItems.length === 0) {
+      return res.status(400).json({ message: 'Post must contain text or media' });
+    }
 
     const newPost = await prisma.post.create({
       data: {
         userId,
         content: content || '',
-        isReel: hasVideo,
+        isReel: finalIsReel,
         media: { create: mediaItems }
       },
       include: {
@@ -440,11 +468,8 @@ router.post('/', auth, safePostsUpload, async (req, res) => {
       console.warn('[post] XP update warning (non-fatal):', xpErr.message);
     }
 
-    // Invalidate Redis caches for user & feed
-    try {
-      redis.del(`user:${userId}`).catch(() => {});
-      redis.del(`feed:p1:${userId}`).catch(() => {});
-    } catch (_cacheDelErr) {}
+    // Invalidate Redis caches for user, feed & profile bundle
+    await invalidatePostCaches(userId, newPost.user?.username);
 
     res.status(201).json({ success: true, post: formatPost(newPost, userId) });
   } catch (error) {
@@ -492,10 +517,7 @@ router.delete('/:postId', auth, async (req, res) => {
     }
 
     // Invalidate Redis caches
-    try {
-      redis.del(`user:${userId}`).catch(() => {});
-      redis.del(`feed:p1:${userId}`).catch(() => {});
-    } catch (_cacheDelErr) {}
+    await invalidatePostCaches(userId);
 
     res.json({ success: true, message: 'Post deleted successfully' });
   } catch (error) {

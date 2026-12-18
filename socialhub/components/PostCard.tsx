@@ -321,16 +321,20 @@ function NativeVideoItem({ url, isVisible }: { url: string; isVisible?: boolean 
   }, [isVisible, player]);
 
   const togglePlay = () => {
-    if (player.playing) {
-      player.pause();
-    } else {
-      player.play();
-    }
+    try {
+      if (player.playing) {
+        player.pause();
+      } else {
+        player.play();
+      }
+    } catch (_e) { }
   };
 
   const toggleMute = () => {
-    player.muted = !player.muted;
-    setIsMuted(player.muted);
+    try {
+      player.muted = !player.muted;
+      setIsMuted(player.muted);
+    } catch (_e) { }
   };
 
   return (

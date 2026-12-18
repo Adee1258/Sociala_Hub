@@ -24,7 +24,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useAppTheme } from '@/context/ThemeContext';
 import { PostCard } from '@/components/PostCard';
 import { FollowListModal } from '@/components/FollowListModal';
-import { getOptimizedImageUrl, DEFAULT_BLURHASH } from '@/utils/cdn';
+import { getOptimizedImageUrl, getVideoThumbnailUrl, DEFAULT_BLURHASH } from '@/utils/cdn';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const GRID_ITEM_SIZE = (SCREEN_WIDTH - 6) / 3;
@@ -401,22 +401,36 @@ export default function UserProfileScreen() {
           ) : viewMode === 'grid' ? (
             <View style={styles.gridContainer}>
               {posts.map((post) => {
-                const mediaUri = post.media?.[0]?.url;
+                const firstMedia = post.media?.[0];
+                const mediaUri = firstMedia?.url;
+                const isVideo =
+                  firstMedia?.type === 'video' ||
+                  (mediaUri && (/\/video\/upload\//i.test(mediaUri) || /\.(mp4|mov|avi|mkv|webm|3gp|m4v)(\?|$)/i.test(mediaUri)));
+                const thumbUri = mediaUri
+                  ? (isVideo
+                      ? getVideoThumbnailUrl(mediaUri, { width: Math.round(GRID_ITEM_SIZE * 2), quality: 'eco' })
+                      : getOptimizedImageUrl(mediaUri, { width: Math.round(GRID_ITEM_SIZE * 2), quality: 'eco' }))
+                  : '';
+
                 return (
                   <TouchableOpacity
                     key={post.id}
                     style={styles.gridItem}
                     onPress={() => setSelectedPost(post)}
                   >
-                    {mediaUri ? (
+                    {thumbUri ? (
                       <Image
-                        source={{ uri: getOptimizedImageUrl(mediaUri, { width: Math.round(GRID_ITEM_SIZE * 2), quality: 'eco' }) }}
+                        source={{ uri: thumbUri }}
                         style={styles.gridImage}
                         contentFit="cover"
                         cachePolicy="memory-disk"
                         placeholder={{ blurhash: DEFAULT_BLURHASH }}
                         transition={100}
                       />
+                    ) : isVideo ? (
+                      <View style={[styles.gridImage, { backgroundColor: '#0F172A', justifyContent: 'center', alignItems: 'center' }]}>
+                        <Ionicons name="videocam" size={24} color="#A78BFA" />
+                      </View>
                     ) : (
                       <View style={styles.textPostCard}>
                         <Text style={styles.textPostSnippet} numberOfLines={3}>
@@ -424,7 +438,12 @@ export default function UserProfileScreen() {
                         </Text>
                       </View>
                     )}
-                    {post.media?.length > 1 && (
+                    {isVideo && (
+                      <View style={styles.multiIconBadge}>
+                        <Ionicons name="play" size={12} color="#FFFFFF" />
+                      </View>
+                    )}
+                    {!isVideo && post.media?.length > 1 && (
                       <View style={styles.multiIconBadge}>
                         <Ionicons name="copy-outline" size={12} color="#FFFFFF" />
                       </View>
@@ -449,9 +468,10 @@ export default function UserProfileScreen() {
         ) : (
           <View style={styles.gridContainer}>
             {reels.map((reel) => {
-              const videoThumb = reel.media?.[0]?.url;
+              const videoUrl = reel.media?.[0]?.url;
+              const videoThumb = getVideoThumbnailUrl(videoUrl, { width: Math.round(GRID_ITEM_SIZE * 2), quality: 'eco' });
               return (
-                <View key={reel.id} style={styles.gridItem}>
+                <TouchableOpacity key={reel.id} style={styles.gridItem} onPress={() => setSelectedPost(reel)}>
                   {videoThumb ? (
                     <Image source={{ uri: videoThumb }} style={styles.gridImage} contentFit="cover" cachePolicy="memory-disk" />
                   ) : (
@@ -463,7 +483,7 @@ export default function UserProfileScreen() {
                     <Ionicons name="play" size={11} color="#FFFFFF" />
                     <Text style={styles.reelLikesCount}>{reel.likesCount || 0}</Text>
                   </View>
-                </View>
+                </TouchableOpacity>
               );
             })}
           </View>
@@ -477,7 +497,7 @@ export default function UserProfileScreen() {
             <Ionicons name="close" size={24} color="#FFFFFF" />
           </TouchableOpacity>
           <View style={styles.postPreviewCardBox}>
-            <PostCard post={selectedPost} onPostUpdate={(upd) => setSelectedPost(upd)} />
+            <PostCard post={selectedPost} isVisible onPostUpdate={(upd) => setSelectedPost(upd)} />
           </View>
         </View>
       )}

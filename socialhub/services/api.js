@@ -217,6 +217,7 @@ const computeSha1 = (str) => {
 // Retrieve signed upload parameters (backend signature preferred, instant local fallback)
 const getCloudinarySignature = async (isVideo = false) => {
   const resourceType = isVideo ? 'video' : 'auto';
+  const defaultFolder = 'socialhub/posts';
   try {
     const token = await apiService.getToken();
     if (token) {
@@ -225,47 +226,101 @@ const getCloudinarySignature = async (isVideo = false) => {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data?.signature && data?.timestamp) return data;
+        if (data?.signature && data?.timestamp) {
+          const folder = data.folder || defaultFolder;
+          const expectedSig = computeSha1(`folder=${folder}&timestamp=${data.timestamp}${CLOUDINARY_API_SECRET}`);
+          // Guard against stale backend deployments that mistakenly signed resource_type
+          if (!CLOUDINARY_API_SECRET || data.signature === expectedSig) {
+            return data;
+          }
+          return {
+            ...data,
+            signature: expectedSig,
+            folder,
+            resourceType,
+          };
+        }
       }
     }
   } catch (_e) {}
 
   // Instant zero-latency fallback: local signed timestamp
-  // resource_type MUST be included in the signed string when it is sent in the request,
-  // otherwise Cloudinary returns 400 Invalid Signature (this was the video upload bug).
+  // Note: Cloudinary excludes resource_type from signature calculation (it is part of the URL path)
   const timestamp = Math.round(new Date().getTime() / 1000);
-  const folder = 'socialhub/posts';
-  const toSign = `folder=${folder}&resource_type=${resourceType}&timestamp=${timestamp}${CLOUDINARY_API_SECRET}`;
+  const toSign = `folder=${defaultFolder}&timestamp=${timestamp}${CLOUDINARY_API_SECRET}`;
   const signature = computeSha1(toSign);
   return {
     signature,
     timestamp,
-    folder,
+    folder: defaultFolder,
     resourceType,
     apiKey: CLOUDINARY_API_KEY,
     cloudName: CLOUDINARY_CLOUD_NAME,
   };
 };
 
+// Shared helper to resolve safe filename and MIME type for image/video uploads
+const resolveMediaFileMeta = (uri, isVideo, meta = {}) => {
+  const VIDEO_MIME_MAP = {
+    mp4: 'video/mp4',
+    mov: 'video/quicktime',
+    m4v: 'video/x-m4v',
+    mkv: 'video/x-matroska',
+    webm: 'video/webm',
+    '3gp': 'video/3gpp',
+    avi: 'video/x-msvideo',
+  };
+  const IMAGE_MIME_MAP = {
+    png: 'image/png',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    heic: 'image/heic',
+    bmp: 'image/bmp',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+  };
+
+  const cleanPath = (meta.fileName || uri || '').split('?')[0].split('#')[0];
+  const rawName = cleanPath.split('/').pop() || '';
+  const extMatch = /\.([a-z0-9]{2,5})$/i.exec(rawName);
+  let ext = extMatch ? extMatch[1].toLowerCase() : '';
+
+  if (isVideo) {
+    if (!VIDEO_MIME_MAP[ext]) {
+      const mimeExt = meta.mimeType?.split('/')?.[1]?.toLowerCase();
+      ext = mimeExt === 'quicktime' ? 'mov' : (VIDEO_MIME_MAP[mimeExt] ? mimeExt : 'mp4');
+    }
+    const mime = meta.mimeType?.startsWith('video/') ? meta.mimeType : (VIDEO_MIME_MAP[ext] || 'video/mp4');
+    const name = rawName && extMatch ? rawName : `video_${Date.now()}.${ext}`;
+    return { name, type: mime, ext };
+  }
+
+  if (!IMAGE_MIME_MAP[ext]) {
+    const mimeExt = meta.mimeType?.split('/')?.[1]?.toLowerCase();
+    ext = IMAGE_MIME_MAP[mimeExt] ? mimeExt : 'jpg';
+  }
+  const mime = meta.mimeType?.startsWith('image/') ? meta.mimeType : (IMAGE_MIME_MAP[ext] || 'image/jpeg');
+  const name = rawName && extMatch ? rawName : `photo_${Date.now()}.${ext}`;
+  return { name, type: mime, ext };
+};
+
 // Direct upload to Cloudinary (Native & Web)
 // Completely bypasses Vercel 4.5MB serverless limits for images and videos!
-const uploadDirectToCloudinary = async (uri, isVideo) => {
-  // Pass isVideo so resource_type is included in the Cloudinary signature string
+const uploadDirectToCloudinary = async (uri, isVideo, meta = {}) => {
   const signData = await getCloudinarySignature(isVideo);
   const resourceType = signData.resourceType || (isVideo ? 'video' : 'auto');
   const uploadUrl = `https://api.cloudinary.com/v1_1/${signData.cloudName}/${resourceType}/upload`;
+  const fileMeta = resolveMediaFileMeta(uri, isVideo, meta);
 
   if (Platform.OS === 'web') {
     const res = await fetch(uri);
     const blob = await res.blob();
     const formData = new FormData();
-    formData.append('file', blob);
+    formData.append('file', blob, fileMeta.name);
     formData.append('api_key', signData.apiKey);
     formData.append('timestamp', String(signData.timestamp));
     formData.append('signature', signData.signature);
     formData.append('folder', signData.folder);
-    // ✅ Fix: Web path mein bhi resource_type explicitly set karo
-    formData.append('resource_type', isVideo ? 'video' : 'auto');
 
     const uploadRes = await fetch(uploadUrl, {
       method: 'POST',
@@ -287,13 +342,12 @@ const uploadDirectToCloudinary = async (uri, isVideo) => {
       httpMethod: 'POST',
       uploadType: FileSystem.FileSystemUploadType.MULTIPART,
       fieldName: 'file',
+      mimeType: fileMeta.type,
       parameters: {
         api_key: String(signData.apiKey),
         timestamp: String(signData.timestamp),
         signature: String(signData.signature),
         folder: String(signData.folder),
-        // ✅ Fix: resource_type explicitly set karo taaki Cloudinary video ko sahi handle kare
-        resource_type: isVideo ? 'video' : 'auto',
       },
     });
 
@@ -319,16 +373,11 @@ const uploadDirectToCloudinary = async (uri, isVideo) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', uploadUrl);
       const fd = new FormData();
-      const rawFilename = uri.split('/').pop() || (isVideo ? 'video.mp4' : 'photo.jpg');
-      const ext = rawFilename.split('.').pop()?.toLowerCase() || (isVideo ? 'mp4' : 'jpg');
-      const mime = isVideo ? `video/${ext}` : `image/${ext === 'png' ? 'png' : 'jpeg'}`;
-      fd.append('file', { uri, name: rawFilename, type: mime });
+      fd.append('file', { uri, name: fileMeta.name, type: fileMeta.type });
       fd.append('api_key', signData.apiKey);
       fd.append('timestamp', String(signData.timestamp));
       fd.append('signature', signData.signature);
       fd.append('folder', signData.folder);
-      // ✅ Fix: XHR fallback mein bhi resource_type explicitly set karo
-      fd.append('resource_type', isVideo ? 'video' : 'auto');
 
       xhr.onload = () => {
         try {
@@ -339,13 +388,14 @@ const uploadDirectToCloudinary = async (uri, isVideo) => {
               type: resp.resource_type === 'video' || isVideo ? 'video' : 'image',
             });
           } else {
-            reject(new Error(resp?.error?.message || 'Direct upload failed'));
+            reject(new Error(resp?.error?.message || `Direct upload failed (${xhr.status})`));
           }
         } catch (_e) {
           reject(new Error('Cloudinary returned invalid response'));
         }
       };
       xhr.onerror = () => reject(new Error('Network error during media upload'));
+      xhr.ontimeout = () => reject(new Error('Media upload timed out'));
       xhr.send(fd);
     });
   }
@@ -922,6 +972,8 @@ const apiService = {
     }
 
     const callerSaysVideo = postData.isVideo === true || postData.isReel === true;
+    const isReelFlag = postData.isReel === true;
+    const mediaMeta = { mimeType: postData.mimeType, fileName: postData.fileName };
 
     // 1. If text-only post without media, send clean JSON
     if (!postData.media && !postData.mediaUrl) {
@@ -933,16 +985,17 @@ const apiService = {
         },
         body: JSON.stringify({
           content: postData.content || '',
-          isReel: postData.isReel === true,
+          isReel: false,
         }),
       });
       return handleResponse(response);
     }
 
     // 2. Direct Cloudinary Upload (Highest speed & reliability: bypasses Vercel 4.5MB serverless limit)
+    let directUploadErr = null;
     if (postData.media && !postData.mediaUrl) {
       try {
-        const uploaded = await uploadDirectToCloudinary(postData.media, callerSaysVideo);
+        const uploaded = await uploadDirectToCloudinary(postData.media, callerSaysVideo, mediaMeta);
         if (uploaded?.url) {
           const response = await fetch(`${API_BASE_URL}/posts`, {
             method: 'POST',
@@ -954,12 +1007,13 @@ const apiService = {
               content: postData.content || '',
               mediaUrl: uploaded.url,
               mediaType: uploaded.type,
-              isReel: uploaded.type === 'video' || callerSaysVideo,
+              isReel: isReelFlag && uploaded.type === 'video',
             }),
           });
           return await handleResponse(response);
         }
       } catch (directErr) {
+        directUploadErr = directErr;
         console.warn('[createPost] Direct Cloudinary upload failed, falling back:', directErr?.message);
       }
     }
@@ -976,7 +1030,7 @@ const apiService = {
           content: postData.content || '',
           mediaUrl: postData.mediaUrl,
           mediaType: postData.mediaType || (callerSaysVideo ? 'video' : 'image'),
-          isReel: callerSaysVideo,
+          isReel: isReelFlag && (postData.mediaType === 'video' || callerSaysVideo),
         }),
       });
       return handleResponse(response);
@@ -1006,11 +1060,11 @@ const apiService = {
       }
     }
 
-    // 5. Fallback: FormData to backend
+    // 5. Fallback: FormData to backend (works on local backend or files under 4.5MB on Vercel)
     const formData = new FormData();
 
     if (postData.content !== undefined) formData.append('content', postData.content);
-    if (postData.isReel !== undefined) formData.append('isReel', String(postData.isReel));
+    formData.append('isReel', String(isReelFlag));
 
     if (postData.mediaUrl) {
       formData.append('mediaUrl', postData.mediaUrl);
@@ -1019,59 +1073,33 @@ const apiService = {
 
     if (postData.media) {
       const uri = postData.media;
+      const fileMeta = resolveMediaFileMeta(uri, callerSaysVideo, mediaMeta);
 
       if (Platform.OS === 'web') {
-        // Web: uri is a blob: URL — fetch it and append as a Blob
         try {
           const blobRes = await fetch(uri);
           const blob = await blobRes.blob();
-          const isVideo = blob.type.startsWith('video/') || callerSaysVideo;
-          const mimeType = isVideo
-            ? (blob.type.startsWith('video/') ? blob.type : 'video/mp4')
-            : (blob.type.startsWith('image/') ? blob.type : 'image/jpeg');
-          const ext = mimeType.split('/')[1] || (isVideo ? 'mp4' : 'jpg');
-          const filename = isVideo ? `video.${ext}` : `photo.${ext}`;
+          const mimeType = blob.type && (blob.type.startsWith('video/') || blob.type.startsWith('image/'))
+            ? blob.type
+            : fileMeta.type;
           const typedBlob = new Blob([blob], { type: mimeType });
-          formData.append('media', typedBlob, filename);
+          formData.append('media', typedBlob, fileMeta.name);
         } catch (_e) {
           console.warn('[createPost] Could not read media blob:', _e);
         }
       } else {
-        // Native (Android / iOS physical device or emulator)
-        const rawFilename = uri.split('/').pop() || (callerSaysVideo ? 'video.mp4' : 'photo.jpg');
-        const match = /\.(\w+)$/.exec(rawFilename);
-        const ext = match ? match[1].toLowerCase() : (callerSaysVideo ? 'mp4' : 'jpg');
-        const videoExts = ['mp4', 'mov', 'avi', 'mkv', 'webm', '3gp', 'm4v'];
-        const isVideo = callerSaysVideo || videoExts.includes(ext);
-
-        let mimeType;
-        if (isVideo) {
-          const videoMimeMap = {
-            mov: 'video/quicktime',
-            m4v: 'video/x-m4v',
-            mkv: 'video/x-matroska',
-            webm: 'video/webm',
-            '3gp': 'video/3gpp',
-            avi: 'video/x-msvideo',
-          };
-          mimeType = videoMimeMap[ext] || `video/${ext || 'mp4'}`;
-        } else {
-          mimeType = ext === 'png' ? 'image/png'
-            : ext === 'gif' ? 'image/gif'
-            : ext === 'webp' ? 'image/webp'
-            : 'image/jpeg';
-        }
-
-        // Guarantee filename has a valid extension so Android RCTNetworking detects it
-        const safeFilename = rawFilename.includes('.')
-          ? rawFilename
-          : `${rawFilename || (isVideo ? 'video' : 'photo')}.${ext}`;
-
-        formData.append('media', { uri, name: safeFilename, type: mimeType });
+        formData.append('media', { uri, name: fileMeta.name, type: fileMeta.type });
       }
     }
 
-    return sendFormData(`${API_BASE_URL}/posts`, 'POST', token, formData);
+    try {
+      return await sendFormData(`${API_BASE_URL}/posts`, 'POST', token, formData);
+    } catch (fallbackErr) {
+      if (directUploadErr && (fallbackErr?.status === 413 || fallbackErr?.status === 504)) {
+        throw new Error(`Video/media upload failed: ${directUploadErr.message}`);
+      }
+      throw fallbackErr;
+    }
   },
 
   // Get user posts

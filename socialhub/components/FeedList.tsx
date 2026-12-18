@@ -118,14 +118,17 @@ export function FeedList({ onCreatePost, headerComponent, refreshKey, newPost }:
   // Track which post is visible on screen for video autoplay
   const onViewableItemsChanged = useRef(({ viewableItems }: any) => {
     if (viewableItems.length > 0) {
-      setVisiblePostId(viewableItems[0].item.id);
+      const videoItem = viewableItems.find((v: any) =>
+        v.item?.media?.some((m: any) => m.type === 'video' || /\/video\/upload\//i.test(m.url))
+      );
+      setVisiblePostId((videoItem || viewableItems[0]).item.id);
     } else {
       setVisiblePostId(null);
     }
   }).current;
 
   const viewabilityConfig = useRef({
-    itemVisiblePercentThreshold: 60,
+    itemVisiblePercentThreshold: 50,
   }).current;
 
   // ── Fetch feed posts ──────────────────────────────────────────────
@@ -202,7 +205,7 @@ export function FeedList({ onCreatePost, headerComponent, refreshKey, newPost }:
 
   // ── Optimistically insert newly created post at the top ───────────
   React.useEffect(() => {
-    if (newPost && newPost.id) {
+    if (newPost && newPost.id && !newPost.isReel) {
       setPosts((prev) => {
         if (prev.some((p) => p.id === newPost.id)) return prev;
         return [newPost, ...prev];

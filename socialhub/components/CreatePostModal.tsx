@@ -7,7 +7,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Keyboard,
-  TouchableWithoutFeedback,
   Alert,
   TextInput,
   ScrollView,
@@ -19,7 +18,6 @@ import { VideoView, useVideoPlayer } from 'expo-video';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
-import { IconSymbol } from '@/components/ui/icon-symbol';
 import { useAuth } from '@/context/AuthContext';
 import apiService from '@/services/api';
 
@@ -52,7 +50,10 @@ export function CreatePostModal({ visible, onClose, onPosted, defaultIsReel = fa
   const [content, setContent] = useState('');
   const [mediaUri, setMediaUri] = useState<string | null>(null);
   const [mediaIsVideo, setMediaIsVideo] = useState(false);
-  const [isReel, setIsReel] = useState(defaultIsReel);
+  const [mediaMimeType, setMediaMimeType] = useState<string | undefined>(undefined);
+  const [mediaFileName, setMediaFileName] = useState<string | undefined>(undefined);
+  const [isReelOverride, setIsReelOverride] = useState<boolean | null>(null);
+  const isReel = isReelOverride ?? defaultIsReel;
   const [posting, setPosting] = useState(false);
 
   const avatarUrl =
@@ -66,9 +67,40 @@ export function CreatePostModal({ visible, onClose, onPosted, defaultIsReel = fa
   const charNearLimit = charCount > charLimit * 0.85;
   const charAtLimit = charCount >= charLimit;
 
+  const ensureMediaPermission = useCallback(async () => {
+    if (Platform.OS === 'web') return true;
+    const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (status !== 'granted') {
+      Alert.alert(
+        'Permission Needed',
+        'Please allow access to your photos and videos to attach media.',
+      );
+      return false;
+    }
+    return true;
+  }, []);
+
+  const applyPickedAsset = useCallback(async (asset: ImagePicker.ImagePickerAsset, forcedVideo?: boolean) => {
+    const isVideo =
+      forcedVideo === true ||
+      asset.type === 'video' ||
+      (asset.mimeType?.startsWith('video/') ?? false) ||
+      /\.(mp4|mov|avi|mkv|webm|3gp|m4v)(\?|$)/i.test(asset.uri);
+
+    setMediaUri(asset.uri);
+    setMediaIsVideo(isVideo);
+    setMediaMimeType(asset.mimeType || undefined);
+    setMediaFileName(asset.fileName || undefined);
+    if (!isVideo) {
+      setIsReelOverride(false);
+    }
+    await Haptics.selectionAsync();
+  }, []);
+
   // ── Pick image from gallery ───────────────────────────────────────
   const pickImage = useCallback(async () => {
     try {
+      if (!(await ensureMediaPermission())) return;
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: false,
@@ -76,73 +108,69 @@ export function CreatePostModal({ visible, onClose, onPosted, defaultIsReel = fa
         allowsMultipleSelection: false,
       });
       if (!result.canceled && result.assets.length > 0) {
-        setMediaUri(result.assets[0].uri);
-        setMediaIsVideo(false);
-        await Haptics.selectionAsync();
+        await applyPickedAsset(result.assets[0], false);
       }
-    } catch (err) {
+    } catch (_err) {
       Alert.alert('Error', 'Could not access media library.');
     }
-  }, []);
+  }, [ensureMediaPermission, applyPickedAsset]);
 
   // ── Pick video from gallery ───────────────────────────────────────
   const pickVideo = useCallback(async () => {
     try {
+      if (!(await ensureMediaPermission())) return;
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['videos'],
         allowsEditing: false,
-        quality: 0.85,
+        videoExportPreset: ImagePicker.VideoExportPreset.MediumQuality,
         allowsMultipleSelection: false,
       });
       if (!result.canceled && result.assets.length > 0) {
-        setMediaUri(result.assets[0].uri);
-        setMediaIsVideo(true);
-        setIsReel(true); // Automatically set to Reel for videos
-        await Haptics.selectionAsync();
+        await applyPickedAsset(result.assets[0], true);
       }
-    } catch (err) {
+    } catch (_err) {
       Alert.alert('Error', 'Could not access media library.');
     }
-  }, []);
+  }, [ensureMediaPermission, applyPickedAsset]);
 
   // ── Pick image/video from gallery ────────────────────────────────
   const pickMedia = useCallback(async () => {
     try {
+      if (!(await ensureMediaPermission())) return;
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
         allowsEditing: false,
         quality: 0.85,
+        videoExportPreset: ImagePicker.VideoExportPreset.MediumQuality,
         allowsMultipleSelection: false,
       });
 
       if (!result.canceled && result.assets.length > 0) {
-        const asset = result.assets[0];
-        setMediaUri(asset.uri);
-        // Detect video by mimeType or file extension
-        const isVideo =
-          asset.type === 'video' ||
-          (asset.mimeType?.startsWith('video/') ?? false) ||
-          /\.(mp4|mov|avi|mkv|webm|3gp)$/i.test(asset.uri);
-        setMediaIsVideo(isVideo);
-        if (isVideo) {
-          setIsReel(true); // Automatically route video to reels
-        }
-        await Haptics.selectionAsync();
+        await applyPickedAsset(result.assets[0]);
       }
-    } catch (err) {
+    } catch (_err) {
       Alert.alert('Error', 'Could not access media library.');
     }
+  }, [ensureMediaPermission, applyPickedAsset]);
+
+  const resetForm = useCallback(() => {
+    setContent('');
+    setMediaUri(null);
+    setMediaIsVideo(false);
+    setMediaMimeType(undefined);
+    setMediaFileName(undefined);
+    setIsReelOverride(null);
   }, []);
 
   // ── Submit post ──────────────────────────────────────────────────
   const handlePost = useCallback(async () => {
     if (!content.trim() && !mediaUri) {
-      Alert.alert('Empty Post', 'Write something or add a photo to post.');
+      Alert.alert('Empty Post', 'Write something or add a photo or video to post.');
       return;
     }
 
-    // If it's a reel, it must have a video
-    if (isReel && mediaUri && !mediaIsVideo) {
+    // If opened as a Reel without video, require a video
+    if (isReel && !mediaIsVideo) {
       Alert.alert('Reels need a video', 'Please pick a video clip to create a reel.');
       return;
     }
@@ -152,17 +180,15 @@ export function CreatePostModal({ visible, onClose, onPosted, defaultIsReel = fa
       const res = await apiService.createPost({
         content: content.trim(),
         media: mediaUri || undefined,
+        mimeType: mediaMimeType,
+        fileName: mediaFileName,
         isVideo: mediaIsVideo,
-        isReel: mediaIsVideo ? true : isReel,
+        isReel: mediaIsVideo ? isReel : false,
       });
 
       await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
-      // Reset state
-      setContent('');
-      setMediaUri(null);
-      setMediaIsVideo(false);
-      setIsReel(defaultIsReel);
+      resetForm();
       onPosted(res?.post);
       onClose();
     } catch (err: any) {
@@ -173,17 +199,14 @@ export function CreatePostModal({ visible, onClose, onPosted, defaultIsReel = fa
     } finally {
       setPosting(false);
     }
-  }, [content, mediaUri, mediaIsVideo, isReel, defaultIsReel, onPosted, onClose]);
+  }, [content, mediaUri, mediaIsVideo, mediaMimeType, mediaFileName, isReel, resetForm, onPosted, onClose]);
 
   // ── Close & reset ────────────────────────────────────────────────
   const handleClose = useCallback(() => {
     if (posting) return;
-    setContent('');
-    setMediaUri(null);
-    setMediaIsVideo(false);
-    setIsReel(defaultIsReel);
+    resetForm();
     onClose();
-  }, [posting, defaultIsReel, onClose]);
+  }, [posting, resetForm, onClose]);
 
   return (
     <Modal
@@ -191,11 +214,11 @@ export function CreatePostModal({ visible, onClose, onPosted, defaultIsReel = fa
       animationType="slide"
       transparent
       onRequestClose={handleClose}>
-      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.overlay}>
-          <View style={styles.sheet}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.overlay}>
+        <Pressable style={styles.backdropDismiss} onPress={Keyboard.dismiss} />
+        <View style={styles.sheet}>
             {/* Drag handle */}
             <View style={styles.dragHandle} />
 
@@ -270,7 +293,7 @@ export function CreatePostModal({ visible, onClose, onPosted, defaultIsReel = fa
                   style={[styles.reelToggleRow, isReel && styles.reelToggleActive]}
                   onPress={async () => {
                     await Haptics.selectionAsync();
-                    setIsReel((v) => !v);
+                    setIsReelOverride(!isReel);
                   }}
                   disabled={posting}>
                   <Ionicons
@@ -304,14 +327,19 @@ export function CreatePostModal({ visible, onClose, onPosted, defaultIsReel = fa
                         />
                       </View>
                     ) : (
-                      <VideoPreview uri={mediaUri} />
+                      <VideoPreview key={mediaUri} uri={mediaUri} />
                     )
                   ) : (
                     <Image source={{ uri: mediaUri }} style={styles.mediaPreview} contentFit="cover" />
                   )}
                   <Pressable
                     style={styles.removeMedia}
-                    onPress={() => { setMediaUri(null); setMediaIsVideo(false); }}
+                    onPress={() => {
+                      setMediaUri(null);
+                      setMediaIsVideo(false);
+                      setMediaMimeType(undefined);
+                      setMediaFileName(undefined);
+                    }}
                     disabled={posting}>
                     <Ionicons name="close" size={16} color="#FFFFFF" />
                   </Pressable>
@@ -344,8 +372,7 @@ export function CreatePostModal({ visible, onClose, onPosted, defaultIsReel = fa
               </Pressable>
             </View>
           </View>
-        </KeyboardAvoidingView>
-      </TouchableWithoutFeedback>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -355,6 +382,9 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.4)',
     justifyContent: 'flex-end',
+  },
+  backdropDismiss: {
+    flex: 1,
   },
   sheet: {
     backgroundColor: '#FFFFFF',

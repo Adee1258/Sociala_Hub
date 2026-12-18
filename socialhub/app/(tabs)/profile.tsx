@@ -39,7 +39,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { PostCard } from '@/components/PostCard';
 import { FollowListModal } from '@/components/FollowListModal';
-import { getOptimizedImageUrl, DEFAULT_BLURHASH } from '@/utils/cdn';
+import { getOptimizedImageUrl, getVideoThumbnailUrl, DEFAULT_BLURHASH } from '@/utils/cdn';
 
 const { width } = Dimensions.get('window');
 const HEADER_HEIGHT = 220;
@@ -912,41 +912,63 @@ export default function ProfileScreen() {
               <View style={styles.gridPostsRow}>
                 {displayPosts
                   .filter(item => (activeTab === 'reels' ? item.isReel : !item.isReel))
-                  .map((post, idx) => (
-                    <TouchableOpacity
-                      key={post._id || post.id || idx}
-                      style={styles.gridPostItem}
-                      activeOpacity={0.8}
-                      onPress={() => {
-                        setSelectedPost(post);
-                        setShowPostModal(true);
-                      }}
-                    >
-                      <Surface style={styles.postThumbnailSurface} elevation={3}>
-                        <Image
-                          source={{ uri: getOptimizedImageUrl(
-                            post.image || (post.media && post.media[0]?.url) || 'https://images.unsplash.com/photo-1472214222541-d510753a8707?q=80&w=400',
-                            { width: 240, quality: 'eco' }
-                          )}}
-                          style={styles.postThumbnailImage}
-                          contentFit="cover"
-                          cachePolicy="memory-disk"
-                          placeholder={{ blurhash: DEFAULT_BLURHASH }}
-                          transition={100}
-                        />
-                        {post.isReel && (
-                          <View style={styles.reelOverlayIcon}>
-                            <FontAwesome name="play" size={12} color="#FFF" />
+                  .map((post, idx) => {
+                    const firstMedia = post.media?.[0];
+                    const rawMediaUrl = post.image || firstMedia?.url || '';
+                    const isVideo =
+                      post.isReel ||
+                      firstMedia?.type === 'video' ||
+                      /\/video\/upload\//i.test(rawMediaUrl) ||
+                      /\.(mp4|mov|avi|mkv|webm|3gp|m4v)(\?|$)/i.test(rawMediaUrl);
+                    const thumbUri = isVideo
+                      ? getVideoThumbnailUrl(rawMediaUrl, { width: 320, quality: 'eco' })
+                      : getOptimizedImageUrl(rawMediaUrl, { width: 240, quality: 'eco' });
+
+                    return (
+                      <TouchableOpacity
+                        key={post._id || post.id || idx}
+                        style={styles.gridPostItem}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          setSelectedPost(post);
+                          setShowPostModal(true);
+                        }}
+                      >
+                        <Surface style={styles.postThumbnailSurface} elevation={3}>
+                          {thumbUri ? (
+                            <Image
+                              source={{ uri: thumbUri }}
+                              style={styles.postThumbnailImage}
+                              contentFit="cover"
+                              cachePolicy="memory-disk"
+                              placeholder={{ blurhash: DEFAULT_BLURHASH }}
+                              transition={100}
+                            />
+                          ) : isVideo ? (
+                            <View style={[styles.postThumbnailImage, { backgroundColor: '#0F172A', justifyContent: 'center', alignItems: 'center' }]}>
+                              <Ionicons name="videocam" size={28} color="#A78BFA" />
+                            </View>
+                          ) : (
+                            <View style={[styles.postThumbnailImage, { backgroundColor: colors.cardMuted, padding: 10, justifyContent: 'center' }]}>
+                              <Text style={{ fontSize: 11, color: colors.text, fontWeight: '500' }} numberOfLines={4}>
+                                {post.content || 'Post'}
+                              </Text>
+                            </View>
+                          )}
+                          {isVideo && (
+                            <View style={styles.reelOverlayIcon}>
+                              <FontAwesome name="play" size={12} color="#FFF" />
+                            </View>
+                          )}
+                          {/* Likes count overlay */}
+                          <View style={styles.postGridLikesOverlay}>
+                            <FontAwesome name="heart" size={11} color="#FFF" />
+                            <Text style={styles.postGridLikesText}>{post.likesCount || 0}</Text>
                           </View>
-                        )}
-                        {/* Likes count overlay */}
-                        <View style={styles.postGridLikesOverlay}>
-                          <FontAwesome name="heart" size={11} color="#FFF" />
-                          <Text style={styles.postGridLikesText}>{post.likesCount || 0}</Text>
-                        </View>
-                      </Surface>
-                    </TouchableOpacity>
-                  ))}
+                        </Surface>
+                      </TouchableOpacity>
+                    );
+                  })}
               </View>
             ) : (
               <View style={styles.emptyContainer}>
@@ -1650,6 +1672,7 @@ export default function ProfileScreen() {
             {selectedPost && (
               <PostCard
                 post={selectedPost}
+                isVisible={showPostModal}
                 onPostUpdate={(updated) => {
                   setSelectedPost(updated);
                   setUserPosts((prev) =>

@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { Pressable, StyleSheet, View, TextInput } from 'react-native';
+import { Alert, Pressable, StyleSheet, View, TextInput } from 'react-native';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -32,6 +32,10 @@ export default function FeedScreen() {
 
   // ── Post created callback ─────────────────────────────────────────
   const handlePostCreated = useCallback((newPost?: any) => {
+    if (newPost?.isReel) {
+      Alert.alert('Reel Posted!', 'Your video has been shared to the Reels tab.');
+      return;
+    }
     if (newPost) {
       setLatestPost(newPost);
       // Clear after one tick so FeedList receives it once then it's gone

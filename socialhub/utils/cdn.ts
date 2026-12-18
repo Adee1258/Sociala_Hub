@@ -109,5 +109,28 @@ export function getOptimizedVideoUrl(
   }
 
   const transformString = transforms.join(',');
-  return url.replace('/video/upload/', `/video/upload/${transformString}/`);
+  // Normalize mobile-specific extensions (.mov, .3gp, .mkv, .avi) to .mp4 for universal playback
+  const normalizedUrl = url.replace(/\.(mov|avi|mkv|3gp|m4v)(\?.*)?$/i, '.mp4$2');
+  return normalizedUrl.replace('/video/upload/', `/video/upload/${transformString}/`);
+}
+
+/**
+ * Generates a JPEG thumbnail URL from a Cloudinary video URL (first frame).
+ */
+export function getVideoThumbnailUrl(
+  url?: string | null,
+  options: { width?: number; quality?: 'auto' | 'good' | 'eco' | 'low' } = {}
+): string {
+  if (!url || typeof url !== 'string') return '';
+
+  if (!url.includes('res.cloudinary.com') || !url.includes('/video/upload/')) {
+    return '';
+  }
+
+  const { width = 320, quality = 'eco' } = options;
+  const qFlag = quality === 'auto' ? 'q_auto' : `q_auto:${quality}`;
+  const transforms = `so_0,f_jpg,${qFlag},w_${width},c_limit`;
+
+  const withTransform = url.replace('/video/upload/', `/video/upload/${transforms}/`);
+  return withTransform.replace(/\.(mp4|mov|avi|mkv|webm|3gp|m4v)(\?.*)?$/i, '.jpg$2');
 }
