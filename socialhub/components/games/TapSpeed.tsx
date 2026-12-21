@@ -1,20 +1,4 @@
-/**
- * TapSpeed.tsx — Premium Neon Tap Speed Frenzy
- *
- * 4 Game Modes:
- * - Classic   : 10s, tap as fast as possible
- * - Survival  : Timer drains, each tap adds time
- * - Precision : Hit the moving target button
- * - Challenge : Tap LEFT or RIGHT button alternately
- *
- * Features:
- * - Combo streak fire effect
- * - Color-shifting button (speed-based)
- * - Particle ripple on each tap
- * - Personal best tracker
- * - Rank system (Slow → Average → Fast → Lightning → GODSPEED)
- * - Neon dark UI with speed-o-meter ring
- */
+
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
